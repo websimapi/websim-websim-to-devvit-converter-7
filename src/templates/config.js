@@ -5,7 +5,7 @@ export const generatePackageJson = (slug, dependencies = {}, devDependencies = {
   "type": "module",
   "scripts": {
     "dev": "devvit playtest",
-    "build:client": "vite build",
+    "build:client": "NODE_ENV=production vite build",
     "setup": "node scripts/setup.js", 
     "register": "devvit upload",
     "upload": "devvit upload",
@@ -15,49 +15,83 @@ export const generatePackageJson = (slug, dependencies = {}, devDependencies = {
     "@devvit/public-api": "latest",
     "@devvit/kit": "latest",
     "@devvit/web": "latest",
-    "@devvit/redis": "latest",
     ...dependencies
   },
   "devDependencies": {
     "devvit": "latest",
     "typescript": "^5.0.0",
     "vite": "^5.0.0",
-    "@vitejs/plugin-react": "^4.2.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
     "terser": "^5.19.0",
     ...devDependencies
   }
 }, null, 2);
 
-export const generateDevvitYaml = (slug) => `name: ${slug}
+export const generateDevvitYaml = (slug) => `
+name: ${slug}
 version: 0.1.0
 webroot: webroot
 `;
 
-export const generateViteConfig = (hasRemotion = false) => `
+export const generateViteConfig = ({ hasReact = false, hasRemotion = false } = {}) => `
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
+  mode: 'production',
   root: 'client',
-  plugins: [react()],
-  define: {
-    'process.env.NODE_ENV': JSON.stringify('production'),
+  base: './',
+  plugins: [
+    ${hasReact ? `react({
+      jsxRuntime: 'automatic', 
+      // Force production runtime even if code tries to import dev
+      jsxImportSource: 'react',
+      include: "**/*.{jsx,tsx,js,ts}",
+      babel: {
+        babelrc: false,
+        configFile: false,
+        plugins: []
+      }
+    }),` : ''}
+  ],
+  resolve: {
+    alias: {
+      // CRITICAL: Remotion and some React libs might try to import jsx-dev-runtime in 'dev' mode.
+      // We alias to a local proxy that implements jsxDEV using the production jsx runtime.
+      'react/jsx-dev-runtime': '/jsx-dev-proxy.js',
+      'react/jsx-runtime': 'react/jsx-runtime',
+      'remotion': 'remotion' 
+    },
+    // Ensure we prioritize browser builds
+    mainFields: ['browser', 'module', 'main'],
   },
   assetsInclude: ['**/*.mp3', '**/*.wav', '**/*.ogg', '**/*.glb', '**/*.gltf', '**/*.png', '**/*.jpg', '**/*.jpeg', '**/*.gif'],
   build: {
     outDir: '../webroot',
     emptyOutDir: true,
+    target: 'es2020',
+    minify: 'esbuild', // standard minification
     rollupOptions: {
       output: {
-        entryFileNames: 'assets/[name].js',
-        chunkFileNames: 'assets/[name].js',
-        assetFileNames: 'assets/[name].[ext]'
-      }
-    }
+        entryFileNames: "[name].js",
+        chunkFileNames: "[name].js",
+        assetFileNames: "[name][extname]",
+      },
+      // Ensure React is treated as a singleton
+      external: [], 
+    },
+  },
+  define: {
+    // Hardcode production environment to prevent libs from taking dev paths
+    "process.env.NODE_ENV": JSON.stringify("production"),
+    "process.platform": JSON.stringify("browser"),
+    // Remotion specific flags if needed
+    "process.env.REMOTION_ENV": JSON.stringify("production"),
+  },
+  optimizeDeps: {
+    include: [${hasReact ? "'react', 'react-dom', 'react/jsx-runtime'" : ""}, ${hasRemotion ? "'remotion', '@remotion/player'" : ""}]
   }
-});`;
+});
+`;
 
 export const tsConfig = JSON.stringify({
   "compilerOptions": {

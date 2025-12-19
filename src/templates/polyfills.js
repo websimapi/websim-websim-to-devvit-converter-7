@@ -1,14 +1,20 @@
 export const simpleLoggerJs = `
 (function() {
-  console.log('[WebSim] Loading Logger Polyfill...');
   // Enhanced logger that forwards console events to Devvit host
   const _log = console.log;
   const _warn = console.warn;
   const _error = console.error;
   const _info = console.info;
-  
+
   function post(level, args) {
     try {
+      // Filter out noisy/irrelevant logs
+      const msgPreview = args.map(String).join(' ');
+      if (msgPreview.includes('AudioContext was prevented') || 
+          msgPreview.includes('acknowledgeRemotionLicense')) {
+          return;
+      }
+
       // Robust serialization to string for Devvit consumption
       const serialized = args.map(a => {
         if (a === undefined) return 'undefined';
@@ -78,7 +84,7 @@ export const simpleLoggerJs = `
           };
     
           // Listen for any interaction to unlock audio
-          ['click', 'touchstart', 'keydown', 'mousedown'].forEach(evt => 
+          ['click', 'touchstart', 'touchend', 'pointerdown', 'pointerup', 'keydown', 'mousedown'].forEach(evt => 
               window.addEventListener(evt, resumeAll, { once: true, capture: true })
           );
       }
@@ -92,103 +98,115 @@ export const simpleLoggerJs = `
 `;
 
 export const websimSocketPolyfill = `
-(function() {
-    // Polyfill for WebsimSocket using Devvit Realtime Bridge
-    // This allows existing WebSim games to work by proxying events through the Devvit Host.
-    
-    console.log('[WebSim Socket] Initializing Polyfill...');
+// WebSim Socket Polyfill -> Reddit Devvit Realtime Bridge
+// This module bridges the WebSim "Room" API to Reddit's Realtime Channels.
+// It uses a postMessage bridge to the parent Devvit Block which handles the actual Realtime connection.
 
-    // 1. Mock Data Structures for Global State
-    // These need to be globally consistent for the polyfill to simulate a room
-    const _roomState = {};
-    const _presence = {};
-    const _peers = {};
-    const _clientId = Math.random().toString(36).substr(2, 9);
-    
-    // Initialize self in peers
-    _peers[_clientId] = { 
-        username: 'Player ' + _clientId.substr(0,4), 
-        avatarUrl: 'https://www.redditstatic.com/avatars/avatar_default_02_FF4500.png',
-        id: _clientId 
-    };
-    _presence[_clientId] = {};
+console.log('[WebSim Socket] Initializing Realtime Bridge...');
 
-    function WebsimSocket() {
-        if (!(this instanceof WebsimSocket)) return new WebsimSocket();
-        
+// Global State (Synced with Room)
+const _roomState = {};
+const _presence = {};
+const _peers = {};
+const _clientId = Math.random().toString(36).substr(2, 9); // Temporary ID until we get real one
+
+// Self Initialization
+_peers[_clientId] = { 
+    username: 'Player ' + _clientId.substr(0,4), 
+    avatarUrl: 'https://www.redditstatic.com/avatars/avatar_default_02_FF4500.png',
+    id: _clientId 
+};
+_presence[_clientId] = {};
+
+class WebsimSocket {
+    constructor() {
         this.clientId = _clientId;
         this.roomState = _roomState;
         this.presence = _presence;
         this.peers = _peers;
         this.listeners = {};
         this.connected = false;
-        
+
         // Listen for messages from Parent (Devvit Host)
         window.addEventListener('message', (e) => {
+            // Filter only our bridge events
             if (!e.data || e.data.type !== 'WEBSIM_SOCKET_EVT') return;
             
             const { type, payload, senderId } = e.data.payload || {};
             
+            // Ignore echoes from self
             if (senderId === this.clientId) return;
 
             this._handleRemoteEvent(type, payload, senderId);
         });
     }
 
-    WebsimSocket.prototype.initialize = async function() {
-        console.log('[WebSim Socket] Connecting...');
+    async initialize() {
+        console.log('[WebSim Socket] Connecting to room...');
         this.connected = true;
         
+        // Announce join to peers
         this._sendInternal('join', { 
             username: this.peers[this.clientId].username,
             avatarUrl: this.peers[this.clientId].avatarUrl
         });
         
-        return new Promise(resolve => setTimeout(resolve, 50));
-    };
+        return Promise.resolve();
+    }
 
-    WebsimSocket.prototype.updatePresence = function(update) {
+    updatePresence(update) {
         const current = this.presence[this.clientId] || {};
         this.presence[this.clientId] = { ...current, ...update };
+        
+        // Optimistic update locally
         this._emit('presence', this.presence);
+        
+        // Broadcast
         this._sendInternal('presence_update', update);
-    };
+    }
 
-    WebsimSocket.prototype.updateRoomState = function(update) {
+    updateRoomState(update) {
         Object.assign(this.roomState, update);
+        
+        // Optimistic update locally
         this._emit('roomState', this.roomState);
+        
+        // Broadcast
         this._sendInternal('room_state_update', update);
-    };
-    
-    WebsimSocket.prototype.requestPresenceUpdate = function(targetClientId, data) {
+    }
+
+    requestPresenceUpdate(targetClientId, data) {
          this._sendInternal('request_presence', { targetClientId, data });
-    };
+    }
 
-    WebsimSocket.prototype.send = function(eventData) {
+    send(eventData) {
         this._sendInternal('broadcast_event', eventData);
-    };
+    }
     
-    WebsimSocket.prototype.emit = function(event, data) {
+    // Legacy support for socket.emit
+    emit(event, data) {
         this.send({ type: event, ...data });
-    };
+    }
     
-    WebsimSocket.prototype.onmessage = function(event) {
-        console.log('[WebSim Socket] Message received:', event);
-    };
+    // Default handler, user can override
+    onmessage(event) {
+        // console.log('[WebSim Socket] Event:', event);
+    }
 
-    WebsimSocket.prototype.subscribePresence = function(callback) {
+    subscribePresence(callback) {
         return this._on('presence', callback);
-    };
+    }
 
-    WebsimSocket.prototype.subscribeRoomState = function(callback) {
+    subscribeRoomState(callback) {
         return this._on('roomState', callback);
-    };
+    }
     
-    WebsimSocket.prototype.subscribePresenceUpdateRequests = function(callback) {
+    subscribePresenceUpdateRequests(callback) {
         return this._on('presence_request', callback);
-    };
+    }
 
-    WebsimSocket.prototype._sendInternal = function(msgType, data) {
+    // INTERNAL: Send to Devvit Parent via postMessage
+    _sendInternal(msgType, data) {
         window.parent.postMessage({
             type: 'WEBSIM_SOCKET_MSG',
             payload: {
@@ -197,9 +215,10 @@ export const websimSocketPolyfill = `
                 senderId: this.clientId
             }
         }, '*');
-    };
+    }
 
-    WebsimSocket.prototype._handleRemoteEvent = function(type, data, senderId) {
+    // INTERNAL: Handle incoming events from Devvit Parent
+    _handleRemoteEvent(type, data, senderId) {
         if (!this.peers[senderId]) {
             this.peers[senderId] = { 
                 id: senderId, 
@@ -211,6 +230,7 @@ export const websimSocketPolyfill = `
         switch(type) {
             case 'join':
                 this.peers[senderId] = { ...this.peers[senderId], ...data };
+                // Reply with our presence so they know about us
                 this._sendInternal('presence_update', this.presence[this.clientId] || {});
                 break;
             case 'presence_update':
@@ -238,162 +258,75 @@ export const websimSocketPolyfill = `
                 }
                 break;
         }
-    };
+    }
 
-    WebsimSocket.prototype._on = function(event, cb) {
+    _on(event, cb) {
         if (!this.listeners[event]) this.listeners[event] = [];
         this.listeners[event].push(cb);
         return () => {
             this.listeners[event] = this.listeners[event].filter(x => x !== cb);
         };
-    };
+    }
 
-    WebsimSocket.prototype._emit = function(event, ...args) {
+    _emit(event, ...args) {
         if (this.listeners[event]) {
             this.listeners[event].forEach(cb => {
                 try { cb(...args); } catch(e) { console.error(e); }
             });
         }
-    };
-
-    // Mixin Database methods for compatibility if 'room' is treated as the socket
-    if (window.room && window.room.collection) {
-        WebsimSocket.prototype.collection = window.room.collection;
-        WebsimSocket.prototype.set = window.room.set;
-        WebsimSocket.prototype.get = window.room.get;
     }
+}
 
-    // Expose Global explicitly for Module scope
-    window.WebsimSocket = WebsimSocket;
-    
-    // Also polyfill 'party' object if used by older games
-    if (!window.party) {
-        window.party = new WebsimSocket();
-        window.party.room = window.party;
-    }
+// Singleton Instance
+const socket = new WebsimSocket();
 
-    console.log('[WebSim] Socket Polyfill Loaded. window.WebsimSocket defined.');
-})();
+// Expose Global (WebSim Standard)
+window.WebsimSocket = WebsimSocket;
+
+// Expose 'room' instance globally if not present
+// Many WebSim apps use 'const room = new WebsimSocket()' but since we're polyfilling,
+// we often need to hook into existing code. 
+// For this environment, we just ensure the class is available.
+
+// PartyKit / Multiplayer Polyfills for other common libraries
+if (!window.party) {
+    window.party = socket;
+    window.party.room = socket; // Alias
+}
+
+export default socket;
 `;
 
 export const websimStubsJs = `
-// WebSim API Bridge for Devvit Redis
+// WebSim API Stubs for standalone running
 (function() {
-    console.log('[WebSim] Initializing Database Bridge...');
-
-    // Initialize global namespace immediately
-    window.websim = window.websim || {};
-    
-    // Static User fallback
-    const DEFAULT_USER = {
-        id: 'user_current',
-        username: 'Player',
-        avatar_url: 'https://www.redditstatic.com/avatars/avatar_default_02_FF4500.png',
-        name: 'Player'
-    };
-    
-    if (!window.user) window.user = DEFAULT_USER;
-
-    const pendingRequests = new Map();
-
-    // Listen for responses from Devvit Host
-    window.addEventListener('message', (event) => {
-        if (!event.data) return;
-        const msg = event.data;
-        if (msg.type === 'WEBSIM_DB_RES') {
-            const { id, success, data, error } = msg.payload || {};
-            if (pendingRequests.has(id)) {
-                const { resolve, reject } = pendingRequests.get(id);
-                pendingRequests.delete(id);
-                if (success) resolve(data);
-                else reject(new Error(error || 'Unknown DB Error'));
-            }
-        }
-    });
-
-    function sendDbRequest(action, collection, data = null, recordId = null) {
-        return new Promise((resolve, reject) => {
-            const id = Math.random().toString(36).substr(2, 9);
-            pendingRequests.set(id, { resolve, reject });
-            
-            // Send to parent
-            window.parent.postMessage({
-                type: 'WEBSIM_DB_REQ',
-                payload: { id, action, collection, data, recordId }
-            }, '*');
-
-            // Timeout 
-            setTimeout(() => {
-                if (pendingRequests.has(id)) {
-                    pendingRequests.delete(id);
-                    reject(new Error('Database request timed out'));
-                }
-            }, 30000); // Increased to 30s for safety
-        });
+    if (!window.websim) {
+      window.websim = {
+        getCurrentUser: async () => ({
+            id: 'user_' + Math.random().toString(36).substr(2,9),
+            username: 'Player',
+            avatar_url: 'https://www.redditstatic.com/avatars/avatar_default_02_FF4500.png'
+        }),
+        getProject: async () => ({
+            id: 'local_project',
+            title: 'Local Game'
+        })
+      };
     }
-
-    // --- Identity Mocks ---
-    window.websim.getCurrentUser = async () => DEFAULT_USER;
-    
-    window.websim.getCreatedBy = async () => ({
-        id: 'user_creator',
-        username: 'Creator',
-        avatar_url: ''
-    });
-
-    // --- Collection API Implementation (Redis backed) ---
-    // Defined directly on the object to ensure availability
-    window.websim.collection = function(name) {
-        return {
-            getList: () => sendDbRequest('getList', name),
-            create: (data) => sendDbRequest('create', name, data),
-            update: (id, data) => sendDbRequest('update', name, data, id),
-            delete: (id) => sendDbRequest('delete', name, null, id),
-            subscribe: (cb) => {
-                sendDbRequest('getList', name).then(list => {
-                    if(cb && Array.isArray(list)) cb(list);
-                }).catch(console.error);
-                return () => {}; 
-            },
-            filter: (criteria) => {
-                return {
-                    getList: async () => {
-                        const all = await sendDbRequest('getList', name);
-                        if (!Array.isArray(all)) return [];
-                        if (!criteria) return all;
-                        return all.filter(item => {
-                            for (let key in criteria) {
-                                if (item[key] !== criteria[key]) return false;
-                            }
-                            return true;
-                        });
-                    },
-                    subscribe: (cb) => {
-                         sendDbRequest('getList', name).then(all => {
-                             if (!cb) return;
-                             const list = Array.isArray(all) ? all : [];
-                             const filtered = list.filter(item => {
-                                for (let key in criteria) {
-                                    if (item[key] !== criteria[key]) return false;
-                                }
-                                return true;
-                             });
-                             cb(filtered);
-                         }).catch(console.error);
-                         return () => {};
-                    }
-                };
-            }
-        };
-    };
-
-    // --- Global Room API Polyfill ---
-    window.room = window.room || {};
-    window.room.collection = window.websim.collection;
-    window.room.set = (key, value) => sendDbRequest('kvSet', null, { key, value });
-    window.room.get = (key) => sendDbRequest('kvGet', null, { key });
-
-    console.log('[WebSim] Database Bridge ready.');
 })();
+`;
+
+export const jsxDevProxy = `
+// Shim for react/jsx-dev-runtime to work in production Vite builds
+import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
+
+export const Fragment = _Fragment;
+export const jsx = _jsx;
+export const jsxs = _jsxs;
+
+// Proxy jsxDEV to jsx (ignores the extra dev-only arguments)
+export const jsxDEV = (type, props, key, isStaticChildren, source, self) => {
+  return _jsx(type, props, key);
+};
 `;
 

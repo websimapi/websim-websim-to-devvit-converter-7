@@ -177,7 +177,9 @@ export async function processAssets(assetList) {
                         textHeader.startsWith('Error') ||
                         textHeader.includes('AccessDenied') ||
                         textHeader.includes('NoSuchKey') ||
-                        textHeader.includes('Cannot GET')) {
+                        textHeader.includes('Cannot GET') ||
+                        textHeader.includes('<head>') ||
+                        textHeader.includes('<body>')) {
                             throw new Error(`Content sniffer detected text/error signature: "${textHeader.substring(0, 15)}..."`);
                     }
                     

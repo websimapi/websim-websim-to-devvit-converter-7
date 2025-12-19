@@ -6,7 +6,7 @@ import { Devvit, useState, useChannel } from '@devvit/public-api';
 Devvit.configure({
   redditAPI: true,
   redis: true,
-  realtime: true,
+  realtime: true, // Enable Realtime
 });
 
 Devvit.addCustomPostType({
@@ -37,99 +37,16 @@ Devvit.addCustomPostType({
           url="${webviewPath}"
           width="100%"
           height="100%"
+          key={key.toString()}
           onMessage={(msg) => {
             // 1. Handle Realtime Sends from WebView
             if (msg.type === 'WEBSIM_SOCKET_MSG') {
+               // Simply relay the whole payload to the channel
+               // The polyfill manages senderId to avoid self-echo issues if needed
                channel.send(msg.payload);
             }
             
-            // 2. Handle Database Requests (Redis Bridge)
-            if (msg.type === 'WEBSIM_DB_REQ') {
-               const { id, action, collection, data, recordId } = msg.payload || {};
-               const dbKey = \`websim:col:\${collection}\`;
-               
-               (async () => {
-                   try {
-                       let result;
-                       // Using context.redis to avoid import build errors
-                       if (action === 'getList') {
-                           const all = await context.redis.hGetAll(dbKey);
-                           result = all ? Object.values(all).reduce((acc, val) => {
-                               try { 
-                                   const parsed = typeof val === 'string' ? JSON.parse(val) : val; 
-                                   if(parsed) acc.push(parsed);
-                               } catch(e) {}
-                               return acc;
-                           }, []) : [];
-                           
-                           result.sort((a, b) => {
-                               const dateA = a.created_at ? new Date(a.created_at) : new Date(0);
-                               const dateB = b.created_at ? new Date(b.created_at) : new Date(0);
-                               return dateB - dateA;
-                           });
-                       } 
-                       else if (action === 'create') {
-                           const newId = Math.random().toString(36).substr(2, 9);
-                           const now = new Date().toISOString();
-                           const user = await context.reddit.getCurrentUser();
-                           const record = { 
-                             ...data, 
-                             id: newId, 
-                             created_at: now, 
-                             updated_at: now,
-                             created_by: { 
-                               id: context.userId || 'anon', 
-                               username: user ? user.username : 'Player' 
-                             }
-                           };
-                           await context.redis.hSet(dbKey, { [newId]: JSON.stringify(record) });
-                           result = record;
-                       }
-                       else if (action === 'update') {
-                           const existingStr = await context.redis.hGet(dbKey, recordId);
-                           if (existingStr) {
-                               const existing = typeof existingStr === 'string' ? JSON.parse(existingStr) : existingStr;
-                               const updated = { ...existing, ...data, updated_at: new Date().toISOString() };
-                               await context.redis.hSet(dbKey, { [recordId]: JSON.stringify(updated) });
-                               result = updated;
-                           } else {
-                               throw new Error('Record not found: ' + recordId);
-                           }
-                       }
-                       else if (action === 'delete') {
-                           await context.redis.hDel(dbKey, [recordId]);
-                           result = true;
-                       }
-                       else if (action === 'kvSet') {
-                           const kvKey = 'websim:kv';
-                           await context.redis.hSet(kvKey, { [data.key]: JSON.stringify(data.value) });
-                           result = true;
-                       }
-                       else if (action === 'kvGet') {
-                           const kvKey = 'websim:kv';
-                           const val = await context.redis.hGet(kvKey, data.key);
-                           try {
-                               result = val ? JSON.parse(val) : null;
-                           } catch(e) {
-                               result = null; 
-                           }
-                       }
-    
-                       context.ui.webView.postMessage('gameview', {
-                           type: 'WEBSIM_DB_RES',
-                           payload: { id, success: true, data: result }
-                       });
-                   } catch (e) {
-                       console.error('Redis DB Error:', e);
-                       context.ui.webView.postMessage('gameview', {
-                           type: 'WEBSIM_DB_RES',
-                           payload: { id, success: false, error: String(e) }
-                       });
-                   }
-               })();
-            }
-
-            // 3. Handle Console Logs
+            // 2. Handle Console Logs
             if (msg.type === 'console' && msg.args) {
               const prefix = '[Web]';
               const args = [prefix, ...(msg.args || [])];

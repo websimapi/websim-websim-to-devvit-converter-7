@@ -67,21 +67,11 @@ files.forEach(fileObj => {
         }
         
         // Check for http/https usage in imports/scripts
-        if (f.match(/\.(js|mjs|ts|tsx|jsx)$/)) {
-            if (content.match(/from\\s*['"]http/) || content.match(/import\\s*['"]http/) || content.match(/import\\s*\\(\\s*['"]http/)) {
-                console.warn(\`⚠️  Remote import detected in \${f}\`);
-                console.warn(\`   Context: \${content.match(/(from|import).*http[^'"]*/)?.[0]}\`);
-                issues++;
-            }
-        }
-        
-        // Check HTML for remote scripts specifically
-        if (f.endsWith('.html')) {
-             if (content.match(/<script[^>]+src=["']http/i)) {
-                 console.warn(\`⚠️  Remote script tag detected in \${f}\`);
-                 console.warn(\`   Devvit strictly blocks remote scripts. Download them locally.\`);
-                 issues++;
-             }
+        // Only warn if it looks like a script source or import
+        if (content.match(/from\\s*['"]http/) || content.match(/src\\s*=\\s*['"]http/)) {
+            console.warn(\`⚠️  Possible remote import in \${f}. Devvit may block this.\`);
+            console.warn(\`   Context: \${content.match(/(from|src).*http[^'"]*/)?.[0]}\`);
+            issues++;
         }
 
         // Check for inline scripts in HTML
@@ -133,24 +123,26 @@ async function checkRemotion() {
             console.log('   Please select your usage type for licensing:');
             console.log('   1) Individual / Small Team (1-3 people) - Free/Indie');
             console.log('   2) Company / Large Team (4+ people) - Commercial License');
-            const ans = await ask('   Select (1/2) > ');
+            const ans = await ask('   Select (1/2) [default: 1] > ');
             if (ans.trim() === '2') {
                 const key = await ask('   Enter your Remotion License Key > ');
                 if (key.trim()) {
                     fs.appendFileSync('.env', \`\\nREMOTION_LICENSE=\${key.trim()}\\n\`);
                     console.log('   ✅ License key saved to .env');
                 } else console.warn('   ⚠️  No key entered. You may need to configure REMOTION_LICENSE later.');
-            } else console.log('   ✅ Configuring for Indie/Free usage.');
+            } else {
+                console.log('   ✅ Configuring for Indie/Free usage (Prop injected automatically).');
+            }
             console.log('');
         }
     } catch(e) {}
 }
 
-// Cleanup legacy config if exists
+// Cleanup old config if exists to prevent conflicts
 if (fs.existsSync('devvit.json')) {
     try {
         fs.unlinkSync('devvit.json');
-        console.log('cleaned up legacy devvit.json');
+        console.log('cleaned up old devvit.json');
     } catch(e) {}
 }
 
@@ -173,6 +165,7 @@ try {
     execSync('npm install', { stdio: 'inherit' });
 } catch(e) {
     console.warn('⚠️ npm install had some issues, but continuing...');
+    console.warn('   If the build fails, try running "npm install" manually.');
 }
 
 // 3. Build Client (Vite)

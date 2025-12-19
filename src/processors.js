@@ -26,12 +26,12 @@ export class AssetAnalyzer {
 
         // 1. Remotion Handling
         if (source.includes('@websim/remotion')) {
-            const isPlayer = source.includes('/player');
             this.dependencies['remotion'] = '^4.0.0';
             this.dependencies['@remotion/player'] = '^4.0.0';
             this.dependencies['react'] = '^18.2.0';
             this.dependencies['react-dom'] = '^18.2.0';
-            return isPlayer ? '@remotion/player' : 'remotion';
+            // Route via bridge to handle mixed exports (Player + hooks)
+            return '/remotion_bridge';
         }
 
         // 2. Three.js Handling
@@ -65,14 +65,26 @@ export class AssetAnalyzer {
             this.dependencies['pixi.js'] = '^7.0.0';
             return 'pixi.js';
         }
+        
+        // 3.5 React CDN Runtime Fix
+        if (source.includes('react')) {
+             if (source.includes('jsx-dev-runtime') || source.includes('jsx-runtime')) {
+                 this.dependencies['react'] = '^18.2.0';
+                 // We preserve the dev-runtime import path so our Vite alias can intercept it with a proxy
+                 // Rewriting to jsx-runtime directly breaks code expecting jsxDEV export
+                 return source.includes('jsx-dev-runtime') ? 'react/jsx-dev-runtime' : 'react/jsx-runtime';
+             }
+        }
 
         // 4. Generic esm.sh / unpkg Handling
-        // Capture package name and optional version
+        // Capture package name, optional version, AND subpath
         // Updated to handle scoped packages correctly (e.g. @remotion/player)
-        const pkgMatch = source.match(/(?:esm\.sh|unpkg\.com|jsdelivr\.net)\/(?:npm\/)?((?:@[^/@]+\/)?[^/@]+)(?:@([^/?]+))?/);
+        const pkgMatch = source.match(/(?:esm\.sh|unpkg\.com|jsdelivr\.net)\/(?:npm\/)?((?:@[^/@]+\/)?[^/@]+)(?:@([^/?]+))?(\/[^?]*)?/);
         if (pkgMatch) {
             const pkg = pkgMatch[1];
             const ver = pkgMatch[2];
+            const path = pkgMatch[3] || '';
+
             // Filter out common non-packages or mistakes
             if (pkg !== 'gh' && pkg !== 'npm') {
                 // Update dependency if new or more specific than 'latest'
@@ -80,7 +92,8 @@ export class AssetAnalyzer {
                 if (!current || (current === 'latest' && ver)) {
                     this.dependencies[pkg] = ver ? `^${ver}` : 'latest';
                 }
-                return pkg;
+                // Return package + subpath (e.g. react/jsx-dev-runtime)
+                return pkg + path;
             }
         }
 
@@ -120,33 +133,13 @@ export class AssetAnalyzer {
         // Calculate relative path to root for asset corrections
         const depth = (filename.match(/\//g) || []).length;
         const rootPrefix = depth > 0 ? '../'.repeat(depth) : './';
-        
-        // PRE-PROCESSING: Remove CORS Proxies
-        // Many WebSim games use cors.lol or codetabs to bypass CORS for avatars/images.
-        // Devvit blocks these domains but allows Reddit/Imgur.
-        // We strip the proxy to try a direct fetch (which works for redditstatic).
-        // Regex for common proxies:
-        // https://api.cors.lol/?url=
-        // https://api.codetabs.com/v1/proxy?quest=
-        // https://api.everyorigin.workers.dev/raw?url=
-        // https://corsproxy.io/?
-        
-        let cleanedCode = code;
-        const proxyRegex = /https?:\/\/(?:api\.cors\.lol\/\?url=|api\.codetabs\.com\/v1\/proxy\?quest=|api\.everyorigin\.workers\.dev\/raw\?url=|corsproxy\.io\/\?)([^"'\s&]+)/g;
-        
-        if (proxyRegex.test(cleanedCode)) {
-             cleanedCode = cleanedCode.replace(proxyRegex, (match, url) => {
-                 // Decode the URL if it was encoded
-                 try { return decodeURIComponent(url); } catch(e) { return url; }
-             });
-        }
 
         let ast;
-        const magic = new MagicString(cleanedCode);
+        const magic = new MagicString(code);
         let hasChanges = false;
 
         try {
-            ast = acorn.parse(cleanedCode, { sourceType: 'module', ecmaVersion: 'latest', allowReturnOutsideFunction: true, allowHashBang: true });
+            ast = acorn.parse(code, { sourceType: 'module', ecmaVersion: 'latest', allowReturnOutsideFunction: true, allowHashBang: true });
             
             const rewrite = (node) => {
                 if (node.source && node.source.value) {
@@ -187,10 +180,14 @@ export class AssetAnalyzer {
 
         } catch (e) {
             // Regex Fallback for JSX or syntax errors (Acorn fails on JSX)
-            // Matches imports more leniently (handling newlines and minification)
-            const importRegex = /(import\s*(?:[\w\s{},*]+)\s*from\s*['"])([^'"]+)(['"])|(import\s*['"])([^'"]+)(['"])|(from\s*['"])([^'"]+)(['"])|(import\s*\(\s*['"])([^'"]+)(['"]\s*\))/g;
+            // Matches:
+            // 1. import ... from "..."
+            // 2. import "..."
+            // 3. export ... from "..."
+            // 4. import("...") (dynamic)
+            const importRegex = /(import\s+(?:[\w\s{},*]+)\s+from\s+['"])([^'"]+)(['"])|(import\s+['"])([^'"]+)(['"])|(from\s+['"])([^'"]+)(['"])|(import\s*\(\s*['"])([^'"]+)(['"]\s*\))/g;
             let match;
-            const originalCode = cleanedCode; 
+            const originalCode = code; 
             
             while ((match = importRegex.exec(originalCode)) !== null) {
                 const url = match[2] || match[5] || match[8] || match[11];
@@ -209,22 +206,26 @@ export class AssetAnalyzer {
         }
 
         // Remotion License Injection for <Player /> components
-        // We look for the <Player> tag and inject the license prop if missing
-        if (cleanedCode.includes('<Player') && !cleanedCode.includes('acknowledgeRemotionLicense')) {
-             const playerRegex = /<Player(\s+|(?=>))/g;
+        // We iterate all <Player> tags and ensure the prop is present.
+        if (code.includes('<Player')) {
+             const playerRegex = /<Player([\s\n\r/>])/g;
              let match;
-             while ((match = playerRegex.exec(cleanedCode)) !== null) {
-                 magic.appendRight(match.index + match[0].length, ' acknowledgeRemotionLicense={true} ');
-                 hasChanges = true;
+             while ((match = playerRegex.exec(code)) !== null) {
+                 // Check if the prop already exists in the vicinity (heuristic: next 500 chars)
+                 // This avoids duplicate injection if the user already added it or if we run multiple times
+                 const vicinity = code.slice(match.index, match.index + 500);
+                 const closeIndex = vicinity.indexOf('>');
+                 const tagContent = closeIndex > -1 ? vicinity.slice(0, closeIndex) : vicinity;
+                 
+                 if (!tagContent.includes('acknowledgeRemotionLicense')) {
+                     // Insert prop right after <Player
+                     magic.appendLeft(match.index + 7, ' acknowledgeRemotionLicense={true}');
+                     hasChanges = true;
+                 }
              }
         }
 
-        // Fix React imports for Vite (React 17+ JSX Transform)
-        // If we see "import React from 'react'", we usually don't need to do anything if config is automatic.
-        // However, some old code uses React.createElement without import.
-        // We leave it to Vite's esbuild to handle, but we ensure 'react/jsx-runtime' is aliased in config.
-
-        return hasChanges ? magic.toString() : cleanedCode;
+        return hasChanges ? magic.toString() : code;
     }
 
     // Process HTML: Remove import maps, extract inline scripts, inject polyfills
@@ -249,8 +250,8 @@ export class AssetAnalyzer {
             return '<!-- Import Map Removed by Converter -->';
         });
 
-        // 2. Inject Polyfills (Logger, Socket)
-        // We use type="module" so Vite bundles them properly. They attach to window, so they work as modules.
+        // 2. Inject Polyfills (Logger, Socket) - Now extracted to separate files in client/
+        // We will inject <script src="./logger.js"></script> etc.
         const polyfills = `<script type="module" src="./logger.js"></script>\n    <script type="module" src="./websim_stubs.js"></script>\n    <script type="module" src="./websim_socket.js"></script>`;
         if (html.includes('<head>')) {
             html = html.replace('<head>', '<head>\n    ' + polyfills);
@@ -264,14 +265,12 @@ export class AssetAnalyzer {
             const srcMatch = attrs.match(/src=["']([^"']+)["']/i);
             if (srcMatch) {
                 const src = srcMatch[1];
-                
-                // Force type="module" for local scripts to ensure Vite bundles them
-                // This prevents "cannot be bundled without type=module" errors
-                if (!src.match(/^https?:/) && !src.startsWith('//')) {
-                    if (!attrs.includes('type="module"')) {
-                         return match.replace('<script', '<script type="module"');
-                    }
-                }
+                // If remote script (http), try to map it? 
+                // Vite doesn't like remote scripts in index.html unless ignored.
+                // Best practice: Download it or ignore. 
+                // For this converter, we'll leave it, but warn?
+                // Actually, strict CSP means we should probably leave it and let Devvit block it or user fix it.
+                // But better: if it's a library, we might have mapped it? No, script tags are hard to map to npm deps automatically without import map.
                 return match; 
             }
 

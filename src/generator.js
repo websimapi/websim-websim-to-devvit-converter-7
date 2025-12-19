@@ -13,6 +13,7 @@ import {
     simpleLoggerJs,
     websimSocketPolyfill,
     websimStubsJs,
+    jsxDevProxy,
     validateScript,
     setupScript,
     generateReadme
@@ -74,14 +75,19 @@ export async function generateDevvitZip(projectMeta, assets, includeReadme = tru
     
     // Configure Vite for React/Remotion if detected
     const hasRemotion = !!analyzer.dependencies['remotion'];
+    const hasReact = hasRemotion || !!analyzer.dependencies['react'];
+
     const extraDevDeps = {};
-    if (hasRemotion) {
+    if (hasReact) {
         extraDevDeps['@vitejs/plugin-react'] = '^4.2.0';
+        // Explicitly needed because we define custom babel config in vite.config.js
+        extraDevDeps['@babel/core'] = '^7.23.0';
+        extraDevDeps['@babel/preset-react'] = '^7.23.0';
     }
 
     zip.file("package.json", generatePackageJson(projectSlug, analyzer.dependencies, extraDevDeps));
     zip.file("devvit.yaml", generateDevvitYaml(projectSlug));
-    zip.file("vite.config.js", generateViteConfig(hasRemotion));
+    zip.file("vite.config.js", generateViteConfig({ hasReact, hasRemotion }));
     zip.file("tsconfig.json", tsConfig);
     zip.file(".gitignore", "node_modules\n.devvit\nwebroot/assets"); // Ignore build artifacts if needed
 
@@ -112,6 +118,15 @@ export async function generateDevvitZip(projectMeta, assets, includeReadme = tru
     clientFolder.file("logger.js", simpleLoggerJs);
     clientFolder.file("websim_socket.js", websimSocketPolyfill);
     clientFolder.file("websim_stubs.js", websimStubsJs);
+    clientFolder.file("jsx-dev-proxy.js", jsxDevProxy);
+
+    // Add Remotion Bridge if needed
+    if (hasRemotion) {
+        clientFolder.file("remotion_bridge.js", `
+export * from 'remotion';
+export { Player } from '@remotion/player';
+        `.trim());
+    }
 
     // 4. Source Code (Devvit Main.tsx)
     zip.file("src/main.tsx", getMainTsx(projectTitle, indexPath));
