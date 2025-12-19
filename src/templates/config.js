@@ -15,30 +15,38 @@ export const generatePackageJson = (slug, dependencies = {}, devDependencies = {
     "@devvit/public-api": "latest",
     "@devvit/kit": "latest",
     "@devvit/web": "latest",
+    "@devvit/redis": "latest",
     ...dependencies
   },
   "devDependencies": {
     "devvit": "latest",
     "typescript": "^5.0.0",
     "vite": "^5.0.0",
+    "@vitejs/plugin-react": "^4.2.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
     "terser": "^5.19.0",
     ...devDependencies
   }
 }, null, 2);
 
-export const generateDevvitYaml = (slug) => `
-name: ${slug}
-version: 0.1.0
-webroot: webroot
-`;
+export const generateDevvitJson = (slug) => JSON.stringify({
+  "name": slug,
+  "version": "0.1.0",
+  "webroot": "webroot",
+  "permissions": {
+    "redis": true,
+    "realtime": true
+  }
+}, null, 2);
 
 export const generateViteConfig = (hasRemotion = false) => `
 import { defineConfig } from 'vite';
-${hasRemotion ? "import react from '@vitejs/plugin-react';" : ''}
+import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   root: 'client',
-  ${hasRemotion ? 'plugins: [react()],' : ''}
+  plugins: [react()],
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
   },
@@ -53,12 +61,7 @@ export default defineConfig({
         assetFileNames: 'assets/[name].[ext]'
       }
     }
-  },
-  esbuild: ${hasRemotion ? '{}' : `{
-    jsxFactory: 'React.createElement',
-    jsxFragment: 'React.Fragment',
-    jsxInject: \`import React from 'react'\`
-  }`}
+  }
 });`;
 
 export const tsConfig = JSON.stringify({

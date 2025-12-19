@@ -328,7 +328,7 @@ export const websimStubsJs = `
                     pendingRequests.delete(id);
                     reject(new Error('Database request timed out'));
                 }
-            }, 15000);
+            }, 30000); // Increased to 30s for safety
         });
     }
 

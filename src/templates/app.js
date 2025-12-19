@@ -2,11 +2,12 @@ export const getMainTsx = (title, webviewPath) => `/** @jsx Devvit.createElement
 /** @jsxFrag Devvit.Fragment */
 
 import { Devvit, useState, useChannel } from '@devvit/public-api';
+import { redis } from '@devvit/redis'; // Direct import for reliable Server Context access
 
 Devvit.configure({
   redditAPI: true,
   redis: true,
-  realtime: true, // Enable Realtime
+  realtime: true,
 });
 
 Devvit.addCustomPostType({
@@ -51,9 +52,9 @@ Devvit.addCustomPostType({
                (async () => {
                    try {
                        let result;
+                       // Using global 'redis' client instead of context.redis to avoid ServerCallRequired in some contexts
                        if (action === 'getList') {
-                           const all = await context.redis.hGetAll(dbKey);
-                           // Parse items and filter out any nulls/errors
+                           const all = await redis.hGetAll(dbKey);
                            result = all ? Object.values(all).reduce((acc, val) => {
                                try { 
                                    const parsed = typeof val === 'string' ? JSON.parse(val) : val; 
@@ -62,7 +63,6 @@ Devvit.addCustomPostType({
                                return acc;
                            }, []) : [];
                            
-                           // Sort by created_at desc
                            result.sort((a, b) => {
                                const dateA = a.created_at ? new Date(a.created_at) : new Date(0);
                                const dateB = b.created_at ? new Date(b.created_at) : new Date(0);
@@ -83,32 +83,32 @@ Devvit.addCustomPostType({
                                username: user ? user.username : 'Player' 
                              }
                            };
-                           await context.redis.hSet(dbKey, { [newId]: JSON.stringify(record) });
+                           await redis.hSet(dbKey, { [newId]: JSON.stringify(record) });
                            result = record;
                        }
                        else if (action === 'update') {
-                           const existingStr = await context.redis.hGet(dbKey, recordId);
+                           const existingStr = await redis.hGet(dbKey, recordId);
                            if (existingStr) {
                                const existing = typeof existingStr === 'string' ? JSON.parse(existingStr) : existingStr;
                                const updated = { ...existing, ...data, updated_at: new Date().toISOString() };
-                               await context.redis.hSet(dbKey, { [recordId]: JSON.stringify(updated) });
+                               await redis.hSet(dbKey, { [recordId]: JSON.stringify(updated) });
                                result = updated;
                            } else {
                                throw new Error('Record not found: ' + recordId);
                            }
                        }
                        else if (action === 'delete') {
-                           await context.redis.hDel(dbKey, [recordId]);
+                           await redis.hDel(dbKey, [recordId]);
                            result = true;
                        }
                        else if (action === 'kvSet') {
                            const kvKey = 'websim:kv';
-                           await context.redis.hSet(kvKey, { [data.key]: JSON.stringify(data.value) });
+                           await redis.hSet(kvKey, { [data.key]: JSON.stringify(data.value) });
                            result = true;
                        }
                        else if (action === 'kvGet') {
                            const kvKey = 'websim:kv';
-                           const val = await context.redis.hGet(kvKey, data.key);
+                           const val = await redis.hGet(kvKey, data.key);
                            try {
                                result = val ? JSON.parse(val) : null;
                            } catch(e) {

@@ -5,7 +5,7 @@ export * from './templates/scripts.js';
 export * from './templates/docs.js';
 
 // removed generatePackageJson(slug)
-// removed generateDevvitYaml(slug)
+// removed generateDevvitJson(slug)
 // removed tsConfig
 // removed getMainTsx(title, webviewPath)
 // removed simpleLoggerJs

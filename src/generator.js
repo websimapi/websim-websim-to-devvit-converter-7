@@ -6,7 +6,7 @@ import {
 
 import {
     generatePackageJson,
-    generateDevvitYaml,
+    generateDevvitJson,
     generateViteConfig,
     tsConfig,
     getMainTsx,
@@ -80,7 +80,7 @@ export async function generateDevvitZip(projectMeta, assets, includeReadme = tru
     }
 
     zip.file("package.json", generatePackageJson(projectSlug, analyzer.dependencies, extraDevDeps));
-    zip.file("devvit.yaml", generateDevvitYaml(projectSlug));
+    zip.file("devvit.json", generateDevvitJson(projectSlug));
     zip.file("vite.config.js", generateViteConfig(hasRemotion));
     zip.file("tsconfig.json", tsConfig);
     zip.file(".gitignore", "node_modules\n.devvit\nwebroot/assets"); // Ignore build artifacts if needed
