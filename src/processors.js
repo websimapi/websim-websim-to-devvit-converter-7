@@ -213,14 +213,20 @@ export class AssetAnalyzer {
         }
 
         // Remotion License Injection for <Player /> components
+        // We look for the <Player> tag and inject the license prop if missing
         if (cleanedCode.includes('<Player') && !cleanedCode.includes('acknowledgeRemotionLicense')) {
-             const playerRegex = /<Player(\s+)/g;
+             const playerRegex = /<Player(\s+|(?=>))/g;
              let match;
              while ((match = playerRegex.exec(cleanedCode)) !== null) {
-                 magic.appendRight(match.index + match[0].length, 'acknowledgeRemotionLicense={true} ');
+                 magic.appendRight(match.index + match[0].length, ' acknowledgeRemotionLicense={true} ');
                  hasChanges = true;
              }
         }
+
+        // Fix React imports for Vite (React 17+ JSX Transform)
+        // If we see "import React from 'react'", we usually don't need to do anything if config is automatic.
+        // However, some old code uses React.createElement without import.
+        // We leave it to Vite's esbuild to handle, but we ensure 'react/jsx-runtime' is aliased in config.
 
         return hasChanges ? magic.toString() : cleanedCode;
     }

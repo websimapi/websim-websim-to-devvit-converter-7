@@ -41,30 +41,35 @@ export default defineConfig({
   root: 'client',
   base: './',
   define: {
-    // Fix for libraries that rely on process.env.NODE_ENV
     'process.env.NODE_ENV': JSON.stringify('production'),
   },
   resolve: {
     alias: {
-      // Force dev runtime to production runtime to fix "jsxDEV is not a function" errors
-      'react/jsx-dev-runtime': 'react/jsx-runtime',
+      // Critical fix for "jsxDEV is not a function" in production builds
+      'react/jsx-dev-runtime': 'react/jsx-runtime', 
+      'react/jsx-dev-runtime.js': 'react/jsx-runtime',
     }
   },
-  ${hasReact ? "plugins: [react({ jsxRuntime: 'automatic' })],": ""}
+  plugins: [
+    ${hasReact ? "react({ jsxRuntime: 'automatic', fastRefresh: false })," : ""}
+  ],
   assetsInclude: ['**/*.mp3', '**/*.wav', '**/*.ogg', '**/*.glb', '**/*.gltf', '**/*.png', '**/*.jpg', '**/*.jpeg', '**/*.gif'],
-  ${hasReact ? `optimizeDeps: {
-    include: ["remotion", "@remotion/player", "react", "react-dom"],
-  },` : ""}
+  optimizeDeps: {
+    include: [
+      ${hasReact ? '"remotion", "@remotion/player", "react", "react-dom",' : ""}
+      "three"
+    ],
+  },
   build: {
     outDir: '../webroot',
     emptyOutDir: true,
     target: 'es2020',
-    minify: 'esbuild',
+    minify: false, // Easier debugging, less aggressive optimization issues
     rollupOptions: {
       output: {
-        manualChunks: {
-          'three-core': ['three']
-        }
+        entryFileNames: "[name].js",
+        chunkFileNames: "[name]-[hash].js",
+        assetFileNames: "assets/[name]-[hash][extname]",
       }
     }
   }

@@ -274,12 +274,26 @@ export const websimStubsJs = `
 (function() {
     console.log('[WebSim] Initializing Database Bridge...');
 
+    // Initialize global namespace immediately
+    window.websim = window.websim || {};
+    
+    // Static User fallback
+    const DEFAULT_USER = {
+        id: 'user_current',
+        username: 'Player',
+        avatar_url: 'https://www.redditstatic.com/avatars/avatar_default_02_FF4500.png',
+        name: 'Player'
+    };
+    
+    if (!window.user) window.user = DEFAULT_USER;
+
     const pendingRequests = new Map();
 
     // Listen for responses from Devvit Host
     window.addEventListener('message', (event) => {
+        if (!event.data) return;
         const msg = event.data;
-        if (msg && msg.type === 'WEBSIM_DB_RES') {
+        if (msg.type === 'WEBSIM_DB_RES') {
             const { id, success, data, error } = msg.payload || {};
             if (pendingRequests.has(id)) {
                 const { resolve, reject } = pendingRequests.get(id);
@@ -311,26 +325,8 @@ export const websimStubsJs = `
         });
     }
 
-    // Ensure window.websim exists
-    if (typeof window !== 'undefined' && typeof window.websim === 'undefined') {
-        window.websim = {};
-    }
-    
-    // Ensure window.user exists (common in some websim games)
-    if (typeof window.user === 'undefined') {
-        window.user = {
-            id: 'user_current',
-            username: 'Player',
-            avatar_url: 'https://www.redditstatic.com/avatars/avatar_default_02_FF4500.png'
-        };
-    }
-
     // --- Identity Mocks ---
-    window.websim.getCurrentUser = async () => ({
-        id: 'user_current', 
-        username: 'Player',
-        avatar_url: 'https://www.redditstatic.com/avatars/avatar_default_02_FF4500.png'
-    });
+    window.websim.getCurrentUser = async () => DEFAULT_USER;
     
     window.websim.getCreatedBy = async () => ({
         id: 'user_creator',
@@ -339,25 +335,24 @@ export const websimStubsJs = `
     });
 
     // --- Collection API Implementation (Redis backed) ---
-    window.websim.collection = (name) => {
+    // Defined directly on the object to ensure availability
+    window.websim.collection = function(name) {
         return {
             getList: () => sendDbRequest('getList', name),
             create: (data) => sendDbRequest('create', name, data),
             update: (id, data) => sendDbRequest('update', name, data, id),
             delete: (id) => sendDbRequest('delete', name, null, id),
-            // Note: Realtime subscriptions are not fully supported via Redis bridge yet.
-            // We fetch once to populate.
             subscribe: (cb) => {
                 sendDbRequest('getList', name).then(list => {
-                    if(cb) cb(list);
+                    if(cb && Array.isArray(list)) cb(list);
                 }).catch(console.error);
                 return () => {}; 
             },
-            // Client-side Filter
             filter: (criteria) => {
                 return {
                     getList: async () => {
                         const all = await sendDbRequest('getList', name);
+                        if (!Array.isArray(all)) return [];
                         if (!criteria) return all;
                         return all.filter(item => {
                             for (let key in criteria) {
@@ -369,7 +364,8 @@ export const websimStubsJs = `
                     subscribe: (cb) => {
                          sendDbRequest('getList', name).then(all => {
                              if (!cb) return;
-                             const filtered = all.filter(item => {
+                             const list = Array.isArray(all) ? all : [];
+                             const filtered = list.filter(item => {
                                 for (let key in criteria) {
                                     if (item[key] !== criteria[key]) return false;
                                 }

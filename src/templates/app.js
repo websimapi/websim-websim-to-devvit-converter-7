@@ -41,25 +41,22 @@ Devvit.addCustomPostType({
           onMessage={(msg) => {
             // 1. Handle Realtime Sends from WebView
             if (msg.type === 'WEBSIM_SOCKET_MSG') {
-               // Simply relay the whole payload to the channel
-               // The polyfill manages senderId to avoid self-echo issues if needed
                channel.send(msg.payload);
             }
             
             // 2. Handle Database Requests (Redis Bridge)
             if (msg.type === 'WEBSIM_DB_REQ') {
                const { id, action, collection, data, recordId } = msg.payload || {};
-               const key = \`websim:col:\${collection}\`;
+               const dbKey = \`websim:col:\${collection}\`;
                
                (async () => {
                    try {
                        let result;
                        if (action === 'getList') {
-                           const all = await context.redis.hGetAll(key);
+                           const all = await context.redis.hGetAll(dbKey);
                            result = all ? Object.values(all).map(val => {
                                try { return typeof val === 'string' ? JSON.parse(val) : val; } catch(e) { return {}; }
                            }) : [];
-                           // Sort by created_at desc (newest first)
                            result.sort((a, b) => {
                                const dateA = a.created_at ? new Date(a.created_at) : new Date(0);
                                const dateB = b.created_at ? new Date(b.created_at) : new Date(0);
@@ -69,33 +66,33 @@ Devvit.addCustomPostType({
                        else if (action === 'create') {
                            const newId = Math.random().toString(36).substr(2, 9);
                            const now = new Date().toISOString();
+                           const user = await context.reddit.getCurrentUser();
                            const record = { 
                              ...data, 
                              id: newId, 
                              created_at: now, 
                              updated_at: now,
-                             created_by: { id: context.userId || 'anon', username: 'Player' } // Basic attribution
+                             created_by: { 
+                               id: context.userId || 'anon', 
+                               username: user ? user.username : 'Player' 
+                             }
                            };
-                           // Redis hSet expects { field: value }
-                           await context.redis.hSet(key, { [newId]: JSON.stringify(record) });
+                           await context.redis.hSet(dbKey, { [newId]: JSON.stringify(record) });
                            result = record;
                        }
                        else if (action === 'update') {
-                           // Optimistic update or fetch-then-update
-                           const existingStr = await context.redis.hGet(key, recordId);
+                           const existingStr = await context.redis.hGet(dbKey, recordId);
                            if (existingStr) {
                                const existing = typeof existingStr === 'string' ? JSON.parse(existingStr) : existingStr;
                                const updated = { ...existing, ...data, updated_at: new Date().toISOString() };
-                               await context.redis.hSet(key, { [recordId]: JSON.stringify(updated) });
+                               await context.redis.hSet(dbKey, { [recordId]: JSON.stringify(updated) });
                                result = updated;
                            } else {
-                               // Fallback: Create if missing (WebSim sometimes allows this) or error
-                               // We'll throw to be safe
                                throw new Error('Record not found: ' + recordId);
                            }
                        }
                        else if (action === 'delete') {
-                           await context.redis.hDel(key, [recordId]);
+                           await context.redis.hDel(dbKey, [recordId]);
                            result = true;
                        }
     
