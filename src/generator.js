@@ -12,6 +12,7 @@ import {
     getMainTsx,
     simpleLoggerJs,
     websimSocketPolyfill,
+    websimStubsJs,
     validateScript,
     setupScript,
     generateReadme
@@ -70,9 +71,17 @@ export async function generateDevvitZip(projectMeta, assets, includeReadme = tru
 
     // 2. Generate Config Files
     // Now that we've analyzed files, analyzer.dependencies is populated
-    zip.file("package.json", generatePackageJson(projectSlug, analyzer.dependencies));
+    
+    // Configure Vite for React/Remotion if detected
+    const hasRemotion = !!analyzer.dependencies['remotion'];
+    const extraDevDeps = {};
+    if (hasRemotion) {
+        extraDevDeps['@vitejs/plugin-react'] = '^4.2.0';
+    }
+
+    zip.file("package.json", generatePackageJson(projectSlug, analyzer.dependencies, extraDevDeps));
     zip.file("devvit.yaml", generateDevvitYaml(projectSlug));
-    zip.file("vite.config.js", generateViteConfig());
+    zip.file("vite.config.js", generateViteConfig(hasRemotion));
     zip.file("tsconfig.json", tsConfig);
     zip.file(".gitignore", "node_modules\n.devvit\nwebroot/assets"); // Ignore build artifacts if needed
 
@@ -102,6 +111,7 @@ export async function generateDevvitZip(projectMeta, assets, includeReadme = tru
     // Add Polyfills to Client
     clientFolder.file("logger.js", simpleLoggerJs);
     clientFolder.file("websim_socket.js", websimSocketPolyfill);
+    clientFolder.file("websim_stubs.js", websimStubsJs);
 
     // 4. Source Code (Devvit Main.tsx)
     zip.file("src/main.tsx", getMainTsx(projectTitle, indexPath));

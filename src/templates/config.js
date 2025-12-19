@@ -1,4 +1,4 @@
-export const generatePackageJson = (slug, dependencies = {}) => JSON.stringify({
+export const generatePackageJson = (slug, dependencies = {}, devDependencies = {}) => JSON.stringify({
   "name": slug,
   "version": "0.1.0",
   "private": true,
@@ -21,7 +21,8 @@ export const generatePackageJson = (slug, dependencies = {}) => JSON.stringify({
     "devvit": "latest",
     "typescript": "^5.0.0",
     "vite": "^5.0.0",
-    "terser": "^5.19.0"
+    "terser": "^5.19.0",
+    ...devDependencies
   }
 }, null, 2);
 
@@ -31,14 +32,19 @@ version: 0.1.0
 webroot: webroot
 `;
 
-export const generateViteConfig = () => `
+export const generateViteConfig = (hasReact = false) => `
 import { defineConfig } from 'vite';
 import { resolve } from 'path';
+${hasReact ? "import react from '@vitejs/plugin-react';" : ""}
 
 export default defineConfig({
   root: 'client',
   base: './',
+  ${hasReact ? "plugins: [react()],": ""}
   assetsInclude: ['**/*.mp3', '**/*.wav', '**/*.ogg', '**/*.glb', '**/*.gltf', '**/*.png', '**/*.jpg', '**/*.jpeg', '**/*.gif'],
+  ${hasReact ? `optimizeDeps: {
+    include: ["remotion", "@remotion/player", "react", "react-dom"],
+  },` : ""}
   build: {
     outDir: '../webroot',
     emptyOutDir: true,

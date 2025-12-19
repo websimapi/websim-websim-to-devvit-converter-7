@@ -268,3 +268,22 @@ export const websimSocketPolyfill = `
 })();
 `;
 
+export const websimStubsJs = `
+// WebSim API Stubs for standalone running
+(function() {
+    if (!window.websim) {
+      window.websim = {
+        getCurrentUser: async () => ({
+            id: 'user_' + Math.random().toString(36).substr(2,9),
+            username: 'Player',
+            avatar_url: 'https://www.redditstatic.com/avatars/avatar_default_02_FF4500.png'
+        }),
+        getProject: async () => ({
+            id: 'local_project',
+            title: 'Local Game'
+        })
+      };
+    }
+})();
+`;
+

@@ -24,16 +24,17 @@ export class AssetAnalyzer {
         if (!source || typeof source !== 'string') return source;
         if (source.startsWith('.') || source.startsWith('/') || source.startsWith('data:') || source.startsWith('blob:')) return source;
 
-        // 0. WebSim Internal / Virtual Packages
-        if (source === '@websim/remotion/player' || source === '@websim/remotion') {
-             this.dependencies['@remotion/player'] = 'latest';
-             this.dependencies['remotion'] = 'latest';
-             this.dependencies['react'] = 'latest';
-             this.dependencies['react-dom'] = 'latest';
-             return '@remotion/player';
+        // 1. Remotion Handling
+        if (source.includes('@websim/remotion')) {
+            const isPlayer = source.includes('/player');
+            this.dependencies['remotion'] = '^4.0.0';
+            this.dependencies['@remotion/player'] = '^4.0.0';
+            this.dependencies['react'] = '^18.2.0';
+            this.dependencies['react-dom'] = '^18.2.0';
+            return isPlayer ? '@remotion/player' : 'remotion';
         }
 
-        // 1. Three.js Handling
+        // 2. Three.js Handling
         if (source.includes('/three') || source === 'three') {
             this.dependencies['three'] = '^0.160.0';
             
@@ -90,13 +91,6 @@ export class AssetAnalyzer {
             const bareMatch = source.match(/^(@[^/]+\/[^/]+|[^/]+)/);
             if (bareMatch) {
                 const pkgName = bareMatch[1];
-
-                // Skip WebSim internal packages if not handled explicitly above
-                if (pkgName.startsWith('@websim/')) return source;
-
-                // Validate package name (must have slash if scoped to be valid in npm)
-                if (pkgName.startsWith('@') && !pkgName.includes('/')) return source;
-
                 if (!this.dependencies[pkgName]) {
                     this.dependencies[pkgName] = 'latest';
                 }
@@ -117,57 +111,80 @@ export class AssetAnalyzer {
         const rootPrefix = depth > 0 ? '../'.repeat(depth) : './';
 
         let ast;
-        try {
-            ast = acorn.parse(code, { sourceType: 'module', ecmaVersion: 'latest', allowReturnOutsideFunction: true, allowHashBang: true });
-        } catch (e) {
-            console.warn(`[Analyzer] Parse error in ${filename}:`, e.message);
-            return code; // Return original if parse fails
-        }
-
         const magic = new MagicString(code);
         let hasChanges = false;
 
-        const rewrite = (node) => {
-            if (node.source && node.source.value) {
-                const newVal = this.normalizeImport(node.source.value);
-                if (newVal !== node.source.value) {
-                    magic.overwrite(node.source.start, node.source.end, JSON.stringify(newVal));
-                    hasChanges = true;
-                }
-            }
-        };
-
-        const rewritePaths = (node) => {
-            if (node.type === 'Literal' && typeof node.value === 'string') {
-                const val = node.value;
-                // Rewrite absolute paths to static assets
-                // e.g. "/assets/sound.mp3" -> "./assets/sound.mp3" (if root) or "../assets/sound.mp3" (if nested)
-                if (val.startsWith('/') && !val.startsWith('//') && /\.(png|jpg|jpeg|gif|mp3|wav|ogg|glb|gltf|svg|json)$/i.test(val)) {
-                    const newVal = rootPrefix + val.substring(1);
-                    magic.overwrite(node.start, node.end, JSON.stringify(newVal));
-                    hasChanges = true;
-                }
-            }
-        };
-
-        walkSimple(ast, {
-            ImportDeclaration: rewrite,
-            ExportNamedDeclaration: rewrite,
-            ExportAllDeclaration: rewrite,
-            ImportExpression: (node) => { // dynamic import()
-                if (node.source.type === 'Literal') {
+        try {
+            ast = acorn.parse(code, { sourceType: 'module', ecmaVersion: 'latest', allowReturnOutsideFunction: true, allowHashBang: true });
+            
+            const rewrite = (node) => {
+                if (node.source && node.source.value) {
                     const newVal = this.normalizeImport(node.source.value);
                     if (newVal !== node.source.value) {
                         magic.overwrite(node.source.start, node.source.end, JSON.stringify(newVal));
                         hasChanges = true;
                     }
                 }
-            },
-            Literal: rewritePaths
-        });
+            };
 
-        // Remove "import { ... } from '...'" where import is a URL that might be purely side-effect or polyfill we don't need? 
-        // No, keep them, user intent matters.
+            const rewritePaths = (node) => {
+                if (node.type === 'Literal' && typeof node.value === 'string') {
+                    const val = node.value;
+                    if (val.startsWith('/') && !val.startsWith('//') && /\.(png|jpg|jpeg|gif|mp3|wav|ogg|glb|gltf|svg|json)$/i.test(val)) {
+                        const newVal = rootPrefix + val.substring(1);
+                        magic.overwrite(node.start, node.end, JSON.stringify(newVal));
+                        hasChanges = true;
+                    }
+                }
+            };
+
+            walkSimple(ast, {
+                ImportDeclaration: rewrite,
+                ExportNamedDeclaration: rewrite,
+                ExportAllDeclaration: rewrite,
+                ImportExpression: (node) => {
+                    if (node.source.type === 'Literal') {
+                        const newVal = this.normalizeImport(node.source.value);
+                        if (newVal !== node.source.value) {
+                            magic.overwrite(node.source.start, node.source.end, JSON.stringify(newVal));
+                            hasChanges = true;
+                        }
+                    }
+                },
+                Literal: rewritePaths
+            });
+
+        } catch (e) {
+            // Regex Fallback for JSX or syntax errors (Acorn fails on JSX)
+            const importRegex = /(import\s+(?:[\w\s{},*]+)\s+from\s+['"])([^'"]+)(['"])|(import\s+['"])([^'"]+)(['"])|(from\s+['"])([^'"]+)(['"])/g;
+            let match;
+            const originalCode = code; 
+            
+            while ((match = importRegex.exec(originalCode)) !== null) {
+                const url = match[2] || match[5] || match[8];
+                const prefix = match[1] || match[4] || match[7];
+                
+                if (url) {
+                    const newVal = this.normalizeImport(url);
+                    if (newVal !== url) {
+                        const start = match.index + prefix.length;
+                        const end = start + url.length;
+                        magic.overwrite(start, end, newVal);
+                        hasChanges = true;
+                    }
+                }
+            }
+        }
+
+        // Remotion License Injection for <Player /> components
+        if (code.includes('<Player') && !code.includes('acknowledgeRemotionLicense')) {
+             const playerRegex = /<Player(\s+)/g;
+             let match;
+             while ((match = playerRegex.exec(code)) !== null) {
+                 magic.appendRight(match.index + match[0].length, 'acknowledgeRemotionLicense={true} ');
+                 hasChanges = true;
+             }
+        }
 
         return hasChanges ? magic.toString() : code;
     }
@@ -196,7 +213,7 @@ export class AssetAnalyzer {
 
         // 2. Inject Polyfills (Logger, Socket) - Now extracted to separate files in client/
         // We will inject <script src="./logger.js"></script> etc.
-        const polyfills = `<script type="module" src="./logger.js"></script>\n    <script type="module" src="./websim_socket.js"></script>`;
+        const polyfills = `<script type="module" src="./logger.js"></script>\n    <script type="module" src="./websim_stubs.js"></script>\n    <script type="module" src="./websim_socket.js"></script>`;
         if (html.includes('<head>')) {
             html = html.replace('<head>', '<head>\n    ' + polyfills);
         } else {
