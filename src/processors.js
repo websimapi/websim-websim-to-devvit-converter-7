@@ -247,9 +247,9 @@ export class AssetAnalyzer {
             return '<!-- Import Map Removed by Converter -->';
         });
 
-        // 2. Inject Polyfills (Logger, Socket) - Now extracted to separate files in client/
-        // We will inject <script src="./logger.js"></script> etc.
-        const polyfills = `<script type="module" src="./logger.js"></script>\n    <script type="module" src="./websim_stubs.js"></script>\n    <script type="module" src="./websim_socket.js"></script>`;
+        // 2. Inject Polyfills (Logger, Socket)
+        // Using standard script tags ensures they run before app modules (if any) and set up globals.
+        const polyfills = `<script src="./logger.js"></script>\n    <script src="./websim_stubs.js"></script>\n    <script src="./websim_socket.js"></script>`;
         if (html.includes('<head>')) {
             html = html.replace('<head>', '<head>\n    ' + polyfills);
         } else {

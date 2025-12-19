@@ -46,7 +46,65 @@ Devvit.addCustomPostType({
                channel.send(msg.payload);
             }
             
-            // 2. Handle Console Logs
+            // 2. Handle Database Requests (Redis Bridge)
+            if (msg.type === 'WEBSIM_DB_REQ') {
+               const { id, action, collection, data, recordId } = msg.payload || {};
+               const key = `websim:col:${collection}`;
+               
+               (async () => {
+                   try {
+                       let result;
+                       if (action === 'getList') {
+                           const all = await context.redis.hGetAll(key);
+                           // Sort by created_at desc (newest first)
+                           result = all ? Object.values(all).map(val => {
+                               try { return JSON.parse(val); } catch(e) { return {}; }
+                           }) : [];
+                           result.sort((a, b) => {
+                               const dateA = a.created_at ? new Date(a.created_at) : new Date(0);
+                               const dateB = b.created_at ? new Date(b.created_at) : new Date(0);
+                               return dateB - dateA;
+                           });
+                       } 
+                       else if (action === 'create') {
+                           const newId = Math.random().toString(36).substr(2, 9);
+                           const now = new Date().toISOString();
+                           // Ensure user info is attached if passed in data
+                           const record = { ...data, id: newId, created_at: now, updated_at: now };
+                           await context.redis.hSet(key, { [newId]: JSON.stringify(record) });
+                           result = record;
+                       }
+                       else if (action === 'update') {
+                           const existingStr = await context.redis.hGet(key, recordId);
+                           if (existingStr) {
+                               const existing = JSON.parse(existingStr);
+                               const updated = { ...existing, ...data, updated_at: new Date().toISOString() };
+                               await context.redis.hSet(key, { [recordId]: JSON.stringify(updated) });
+                               result = updated;
+                           } else {
+                               throw new Error('Record not found');
+                           }
+                       }
+                       else if (action === 'delete') {
+                           await context.redis.hDel(key, [recordId]);
+                           result = true;
+                       }
+    
+                       context.ui.webView.postMessage('gameview', {
+                           type: 'WEBSIM_DB_RES',
+                           payload: { id, success: true, data: result }
+                       });
+                   } catch (e) {
+                       console.error('Redis DB Error:', e);
+                       context.ui.webView.postMessage('gameview', {
+                           type: 'WEBSIM_DB_RES',
+                           payload: { id, success: false, error: String(e) }
+                       });
+                   }
+               })();
+            }
+
+            // 3. Handle Console Logs
             if (msg.type === 'console' && msg.args) {
               const prefix = '[Web]';
               const args = [prefix, ...(msg.args || [])];

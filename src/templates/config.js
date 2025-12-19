@@ -46,11 +46,11 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      // Shim jsx-dev-runtime to jsx-runtime for production builds to prevent H.jsxDEV errors
+      // Force dev runtime to production runtime to fix "jsxDEV is not a function" errors
       'react/jsx-dev-runtime': 'react/jsx-runtime',
     }
   },
-  ${hasReact ? "plugins: [react()],": ""}
+  ${hasReact ? "plugins: [react({ jsxRuntime: 'automatic' })],": ""}
   assetsInclude: ['**/*.mp3', '**/*.wav', '**/*.ogg', '**/*.glb', '**/*.gltf', '**/*.png', '**/*.jpg', '**/*.jpeg', '**/*.gif'],
   ${hasReact ? `optimizeDeps: {
     include: ["remotion", "@remotion/player", "react", "react-dom"],
@@ -59,6 +59,7 @@ export default defineConfig({
     outDir: '../webroot',
     emptyOutDir: true,
     target: 'es2020',
+    minify: 'esbuild',
     rollupOptions: {
       output: {
         manualChunks: {

@@ -269,40 +269,112 @@ export const websimSocketPolyfill = `
 `;
 
 export const websimStubsJs = `
-// WebSim API Stubs for standalone running
+// WebSim API Bridge for Devvit Redis
 (function() {
-    if (!window.websim) {
-      // Mock Database Collection
-      const createCollection = (name) => ({
-          name,
-          getList: async () => ({ data: [], total: 0 }),
-          create: async (data) => ({ ...data, id: Math.random().toString(36), created: new Date().toISOString() }),
-          update: async (id, data) => ({ ...data, id }),
-          delete: async () => true,
-          get: async () => null,
-          subscribe: () => () => {}
-      });
+    console.log('[WebSim] Initializing Database Bridge...');
 
-      window.websim = {
-        getCurrentUser: async () => ({
-            id: 'user_' + Math.random().toString(36).substr(2,9),
-            username: 'Player',
-            avatar_url: 'https://www.redditstatic.com/avatars/avatar_default_02_FF4500.png'
-        }),
-        getProject: async () => ({
-            id: 'local_project',
-            title: 'Local Game'
-        }),
-        // Mock KV Store
-        kv: {
-            get: async () => null,
-            set: async () => true,
-            delete: async () => true
-        },
-        // Mock Collections (Database)
-        collection: (name) => createCollection(name)
-      };
+    const pendingRequests = new Map();
+
+    // Listen for responses from Devvit Host
+    window.addEventListener('message', (event) => {
+        const msg = event.data;
+        if (msg && msg.type === 'WEBSIM_DB_RES') {
+            const { id, success, data, error } = msg.payload || {};
+            if (pendingRequests.has(id)) {
+                const { resolve, reject } = pendingRequests.get(id);
+                pendingRequests.delete(id);
+                if (success) resolve(data);
+                else reject(new Error(error || 'Unknown DB Error'));
+            }
+        }
+    });
+
+    function sendDbRequest(action, collection, data = null, recordId = null) {
+        return new Promise((resolve, reject) => {
+            const id = Math.random().toString(36).substr(2, 9);
+            pendingRequests.set(id, { resolve, reject });
+            
+            // Send to parent
+            window.parent.postMessage({
+                type: 'WEBSIM_DB_REQ',
+                payload: { id, action, collection, data, recordId }
+            }, '*');
+
+            // Timeout 
+            setTimeout(() => {
+                if (pendingRequests.has(id)) {
+                    pendingRequests.delete(id);
+                    reject(new Error('Database request timed out'));
+                }
+            }, 15000);
+        });
     }
+
+    // Ensure window.websim exists
+    if (!window.websim) {
+        window.websim = {};
+    }
+
+    // --- Identity Mocks ---
+    window.websim.getCurrentUser = async () => ({
+        id: 'user_current', 
+        username: 'Player',
+        avatar_url: 'https://www.redditstatic.com/avatars/avatar_default_02_FF4500.png'
+    });
+    
+    window.websim.getCreatedBy = async () => ({
+        id: 'user_creator',
+        username: 'Creator',
+        avatar_url: ''
+    });
+
+    // --- Collection API Implementation (Redis backed) ---
+    window.websim.collection = (name) => {
+        return {
+            getList: () => sendDbRequest('getList', name),
+            create: (data) => sendDbRequest('create', name, data),
+            update: (id, data) => sendDbRequest('update', name, data, id),
+            delete: (id) => sendDbRequest('delete', name, null, id),
+            // Note: Realtime subscriptions are not fully supported via Redis bridge yet.
+            // We fetch once to populate.
+            subscribe: (cb) => {
+                sendDbRequest('getList', name).then(list => {
+                    if(cb) cb(list);
+                }).catch(console.error);
+                return () => {}; 
+            },
+            // Client-side Filter
+            filter: (criteria) => {
+                return {
+                    getList: async () => {
+                        const all = await sendDbRequest('getList', name);
+                        if (!criteria) return all;
+                        return all.filter(item => {
+                            for (let key in criteria) {
+                                if (item[key] !== criteria[key]) return false;
+                            }
+                            return true;
+                        });
+                    },
+                    subscribe: (cb) => {
+                         sendDbRequest('getList', name).then(all => {
+                             if (!cb) return;
+                             const filtered = all.filter(item => {
+                                for (let key in criteria) {
+                                    if (item[key] !== criteria[key]) return false;
+                                }
+                                return true;
+                             });
+                             cb(filtered);
+                         }).catch(console.error);
+                         return () => {};
+                    }
+                };
+            }
+        };
+    };
+
+    console.log('[WebSim] Database Bridge ready.');
 })();
 `;
 
