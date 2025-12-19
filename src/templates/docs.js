@@ -30,6 +30,7 @@ Converted from WebSim: ${url}
 - **White Screen/Loading Forever**: Check the terminal for JS errors.
   - If you see "Content Security Policy" warnings, some external resources might be blocked by Reddit's strict security rules.
   - Verify \`webroot/index.html\` exists and has content.
+  - **Database Errors**: The \`websim.collection\` API is bridged to Reddit's Redis. Ensure you have the \`redis: true\` feature enabled (it is by default).
 
 ## Modifications
 

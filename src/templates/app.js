@@ -49,7 +49,7 @@ Devvit.addCustomPostType({
             // 2. Handle Database Requests (Redis Bridge)
             if (msg.type === 'WEBSIM_DB_REQ') {
                const { id, action, collection, data, recordId } = msg.payload || {};
-               const key = `websim:col:${collection}`;
+               const key = \`websim:col:\${collection}\`;
                
                (async () => {
                    try {

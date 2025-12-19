@@ -311,7 +311,7 @@ export const websimStubsJs = `
     }
 
     // Ensure window.websim exists
-    if (!window.websim) {
+    if (typeof window !== 'undefined' && typeof window.websim === 'undefined') {
         window.websim = {};
     }
 
