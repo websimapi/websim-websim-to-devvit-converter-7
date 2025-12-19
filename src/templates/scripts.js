@@ -146,11 +146,11 @@ async function checkRemotion() {
     } catch(e) {}
 }
 
-// Cleanup old config if exists to prevent conflicts
+// Cleanup legacy config if exists
 if (fs.existsSync('devvit.json')) {
     try {
         fs.unlinkSync('devvit.json');
-        console.log('cleaned up old devvit.json');
+        console.log('cleaned up legacy devvit.json');
     } catch(e) {}
 }
 

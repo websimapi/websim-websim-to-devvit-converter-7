@@ -30,15 +30,10 @@ export const generatePackageJson = (slug, dependencies = {}, devDependencies = {
   }
 }, null, 2);
 
-export const generateDevvitJson = (slug) => JSON.stringify({
-  "name": slug,
-  "version": "0.1.0",
-  "webroot": "webroot",
-  "permissions": {
-    "redis": true,
-    "realtime": true
-  }
-}, null, 2);
+export const generateDevvitYaml = (slug) => `name: ${slug}
+version: 0.1.0
+webroot: webroot
+`;
 
 export const generateViteConfig = (hasRemotion = false) => `
 import { defineConfig } from 'vite';
