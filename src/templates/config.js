@@ -40,6 +40,16 @@ ${hasReact ? "import react from '@vitejs/plugin-react';" : ""}
 export default defineConfig({
   root: 'client',
   base: './',
+  define: {
+    // Fix for libraries that rely on process.env.NODE_ENV
+    'process.env.NODE_ENV': JSON.stringify('production'),
+  },
+  resolve: {
+    alias: {
+      // Shim jsx-dev-runtime to jsx-runtime for production builds to prevent H.jsxDEV errors
+      'react/jsx-dev-runtime': 'react/jsx-runtime',
+    }
+  },
   ${hasReact ? "plugins: [react()],": ""}
   assetsInclude: ['**/*.mp3', '**/*.wav', '**/*.ogg', '**/*.glb', '**/*.gltf', '**/*.png', '**/*.jpg', '**/*.jpeg', '**/*.gif'],
   ${hasReact ? `optimizeDeps: {
@@ -66,7 +76,7 @@ export const tsConfig = JSON.stringify({
     "module": "es2020",
     "moduleResolution": "node",
     "lib": ["es2020", "dom"],
-    "jsx": "react",
+    "jsx": "react-jsx",
     "jsxFactory": "Devvit.createElement",
     "jsxFragmentFactory": "Devvit.Fragment",
     "esModuleInterop": true,

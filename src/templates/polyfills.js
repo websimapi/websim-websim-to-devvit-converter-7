@@ -272,6 +272,17 @@ export const websimStubsJs = `
 // WebSim API Stubs for standalone running
 (function() {
     if (!window.websim) {
+      // Mock Database Collection
+      const createCollection = (name) => ({
+          name,
+          getList: async () => ({ data: [], total: 0 }),
+          create: async (data) => ({ ...data, id: Math.random().toString(36), created: new Date().toISOString() }),
+          update: async (id, data) => ({ ...data, id }),
+          delete: async () => true,
+          get: async () => null,
+          subscribe: () => () => {}
+      });
+
       window.websim = {
         getCurrentUser: async () => ({
             id: 'user_' + Math.random().toString(36).substr(2,9),
@@ -281,7 +292,15 @@ export const websimStubsJs = `
         getProject: async () => ({
             id: 'local_project',
             title: 'Local Game'
-        })
+        }),
+        // Mock KV Store
+        kv: {
+            get: async () => null,
+            set: async () => true,
+            delete: async () => true
+        },
+        // Mock Collections (Database)
+        collection: (name) => createCollection(name)
       };
     }
 })();

@@ -120,13 +120,33 @@ export class AssetAnalyzer {
         // Calculate relative path to root for asset corrections
         const depth = (filename.match(/\//g) || []).length;
         const rootPrefix = depth > 0 ? '../'.repeat(depth) : './';
+        
+        // PRE-PROCESSING: Remove CORS Proxies
+        // Many WebSim games use cors.lol or codetabs to bypass CORS for avatars/images.
+        // Devvit blocks these domains but allows Reddit/Imgur.
+        // We strip the proxy to try a direct fetch (which works for redditstatic).
+        // Regex for common proxies:
+        // https://api.cors.lol/?url=
+        // https://api.codetabs.com/v1/proxy?quest=
+        // https://api.everyorigin.workers.dev/raw?url=
+        // https://corsproxy.io/?
+        
+        let cleanedCode = code;
+        const proxyRegex = /https?:\/\/(?:api\.cors\.lol\/\?url=|api\.codetabs\.com\/v1\/proxy\?quest=|api\.everyorigin\.workers\.dev\/raw\?url=|corsproxy\.io\/\?)([^"'\s&]+)/g;
+        
+        if (proxyRegex.test(cleanedCode)) {
+             cleanedCode = cleanedCode.replace(proxyRegex, (match, url) => {
+                 // Decode the URL if it was encoded
+                 try { return decodeURIComponent(url); } catch(e) { return url; }
+             });
+        }
 
         let ast;
-        const magic = new MagicString(code);
+        const magic = new MagicString(cleanedCode);
         let hasChanges = false;
 
         try {
-            ast = acorn.parse(code, { sourceType: 'module', ecmaVersion: 'latest', allowReturnOutsideFunction: true, allowHashBang: true });
+            ast = acorn.parse(cleanedCode, { sourceType: 'module', ecmaVersion: 'latest', allowReturnOutsideFunction: true, allowHashBang: true });
             
             const rewrite = (node) => {
                 if (node.source && node.source.value) {
@@ -174,7 +194,7 @@ export class AssetAnalyzer {
             // 4. import("...") (dynamic)
             const importRegex = /(import\s+(?:[\w\s{},*]+)\s+from\s+['"])([^'"]+)(['"])|(import\s+['"])([^'"]+)(['"])|(from\s+['"])([^'"]+)(['"])|(import\s*\(\s*['"])([^'"]+)(['"]\s*\))/g;
             let match;
-            const originalCode = code; 
+            const originalCode = cleanedCode; 
             
             while ((match = importRegex.exec(originalCode)) !== null) {
                 const url = match[2] || match[5] || match[8] || match[11];
@@ -193,16 +213,16 @@ export class AssetAnalyzer {
         }
 
         // Remotion License Injection for <Player /> components
-        if (code.includes('<Player') && !code.includes('acknowledgeRemotionLicense')) {
+        if (cleanedCode.includes('<Player') && !cleanedCode.includes('acknowledgeRemotionLicense')) {
              const playerRegex = /<Player(\s+)/g;
              let match;
-             while ((match = playerRegex.exec(code)) !== null) {
+             while ((match = playerRegex.exec(cleanedCode)) !== null) {
                  magic.appendRight(match.index + match[0].length, 'acknowledgeRemotionLicense={true} ');
                  hasChanges = true;
              }
         }
 
-        return hasChanges ? magic.toString() : code;
+        return hasChanges ? magic.toString() : cleanedCode;
     }
 
     // Process HTML: Remove import maps, extract inline scripts, inject polyfills
