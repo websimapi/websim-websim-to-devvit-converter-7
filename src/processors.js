@@ -24,6 +24,15 @@ export class AssetAnalyzer {
         if (!source || typeof source !== 'string') return source;
         if (source.startsWith('.') || source.startsWith('/') || source.startsWith('data:') || source.startsWith('blob:')) return source;
 
+        // 0. WebSim Internal / Virtual Packages
+        if (source === '@websim/remotion/player' || source === '@websim/remotion') {
+             this.dependencies['@remotion/player'] = 'latest';
+             this.dependencies['remotion'] = 'latest';
+             this.dependencies['react'] = 'latest';
+             this.dependencies['react-dom'] = 'latest';
+             return '@remotion/player';
+        }
+
         // 1. Three.js Handling
         if (source.includes('/three') || source === 'three') {
             this.dependencies['three'] = '^0.160.0';
@@ -81,6 +90,13 @@ export class AssetAnalyzer {
             const bareMatch = source.match(/^(@[^/]+\/[^/]+|[^/]+)/);
             if (bareMatch) {
                 const pkgName = bareMatch[1];
+
+                // Skip WebSim internal packages if not handled explicitly above
+                if (pkgName.startsWith('@websim/')) return source;
+
+                // Validate package name (must have slash if scoped to be valid in npm)
+                if (pkgName.startsWith('@') && !pkgName.includes('/')) return source;
+
                 if (!this.dependencies[pkgName]) {
                     this.dependencies[pkgName] = 'latest';
                 }

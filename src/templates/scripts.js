@@ -162,7 +162,9 @@ console.log('📦 Installing dependencies...');
 try {
     execSync('npm install', { stdio: 'inherit' });
 } catch(e) {
-    console.warn('⚠️ npm install had some issues, but continuing...');
+    console.error('❌ npm install failed. This usually means a dependency is invalid or missing.');
+    console.error('   Please check the logs above. The setup cannot continue.');
+    process.exit(1);
 }
 
 // 3. Build Client (Vite)
