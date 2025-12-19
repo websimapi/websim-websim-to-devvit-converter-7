@@ -37,7 +37,6 @@ Devvit.addCustomPostType({
           url="${webviewPath}"
           width="100%"
           height="100%"
-          key={key.toString()}
           onMessage={(msg) => {
             // 1. Handle Realtime Sends from WebView
             if (msg.type === 'WEBSIM_SOCKET_MSG') {
@@ -54,9 +53,16 @@ Devvit.addCustomPostType({
                        let result;
                        if (action === 'getList') {
                            const all = await context.redis.hGetAll(dbKey);
-                           result = all ? Object.values(all).map(val => {
-                               try { return typeof val === 'string' ? JSON.parse(val) : val; } catch(e) { return {}; }
-                           }) : [];
+                           // Parse items and filter out any nulls/errors
+                           result = all ? Object.values(all).reduce((acc, val) => {
+                               try { 
+                                   const parsed = typeof val === 'string' ? JSON.parse(val) : val; 
+                                   if(parsed) acc.push(parsed);
+                               } catch(e) {}
+                               return acc;
+                           }, []) : [];
+                           
+                           // Sort by created_at desc
                            result.sort((a, b) => {
                                const dateA = a.created_at ? new Date(a.created_at) : new Date(0);
                                const dateB = b.created_at ? new Date(b.created_at) : new Date(0);
@@ -103,7 +109,11 @@ Devvit.addCustomPostType({
                        else if (action === 'kvGet') {
                            const kvKey = 'websim:kv';
                            const val = await context.redis.hGet(kvKey, data.key);
-                           result = val ? JSON.parse(val) : null;
+                           try {
+                               result = val ? JSON.parse(val) : null;
+                           } catch(e) {
+                               result = null; 
+                           }
                        }
     
                        context.ui.webView.postMessage('gameview', {

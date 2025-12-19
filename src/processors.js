@@ -250,8 +250,8 @@ export class AssetAnalyzer {
         });
 
         // 2. Inject Polyfills (Logger, Socket)
-        // We use standard scripts (not modules) to ensure they run before any game code and set globals correctly
-        const polyfills = `<script src="./logger.js"></script>\n    <script src="./websim_stubs.js"></script>\n    <script src="./websim_socket.js"></script>`;
+        // We use type="module" so Vite bundles them properly. They attach to window, so they work as modules.
+        const polyfills = `<script type="module" src="./logger.js"></script>\n    <script type="module" src="./websim_stubs.js"></script>\n    <script type="module" src="./websim_socket.js"></script>`;
         if (html.includes('<head>')) {
             html = html.replace('<head>', '<head>\n    ' + polyfills);
         } else {
@@ -264,12 +264,14 @@ export class AssetAnalyzer {
             const srcMatch = attrs.match(/src=["']([^"']+)["']/i);
             if (srcMatch) {
                 const src = srcMatch[1];
-                // If remote script (http), try to map it? 
-                // Vite doesn't like remote scripts in index.html unless ignored.
-                // Best practice: Download it or ignore. 
-                // For this converter, we'll leave it, but warn?
-                // Actually, strict CSP means we should probably leave it and let Devvit block it or user fix it.
-                // But better: if it's a library, we might have mapped it? No, script tags are hard to map to npm deps automatically without import map.
+                
+                // Force type="module" for local scripts to ensure Vite bundles them
+                // This prevents "cannot be bundled without type=module" errors
+                if (!src.match(/^https?:/) && !src.startsWith('//')) {
+                    if (!attrs.includes('type="module"')) {
+                         return match.replace('<script', '<script type="module"');
+                    }
+                }
                 return match; 
             }
 
