@@ -36,7 +36,7 @@ export async function generateDevvitZip(projectMeta, assets, includeReadme = tru
     for (const [path, content] of Object.entries(assets)) {
         if (path.includes('..')) continue;
 
-        if (path.endsWith('.js') || path.endsWith('.mjs') || path.endsWith('.ts')) {
+        if (/\.(js|mjs|ts|jsx|tsx)$/i.test(path)) {
             const processed = analyzer.processJS(content, path);
             clientFiles[path] = processed;
         } else if (path.endsWith('.html')) {

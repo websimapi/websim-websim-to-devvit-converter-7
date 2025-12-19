@@ -91,6 +91,17 @@ export class AssetAnalyzer {
             const bareMatch = source.match(/^(@[^/]+\/[^/]+|[^/]+)/);
             if (bareMatch) {
                 const pkgName = bareMatch[1];
+                
+                // Prevent adding scope-only packages (e.g. "@remotion") which cause npm install errors
+                if (pkgName.startsWith('@') && !pkgName.includes('/')) {
+                    // If it's specifically @remotion, the user might mean 'remotion' package
+                    if (pkgName === '@remotion') {
+                         if (!this.dependencies['remotion']) this.dependencies['remotion'] = 'latest';
+                         return 'remotion';
+                    }
+                    return source; 
+                }
+
                 if (!this.dependencies[pkgName]) {
                     this.dependencies[pkgName] = 'latest';
                 }
@@ -156,13 +167,18 @@ export class AssetAnalyzer {
 
         } catch (e) {
             // Regex Fallback for JSX or syntax errors (Acorn fails on JSX)
-            const importRegex = /(import\s+(?:[\w\s{},*]+)\s+from\s+['"])([^'"]+)(['"])|(import\s+['"])([^'"]+)(['"])|(from\s+['"])([^'"]+)(['"])/g;
+            // Matches:
+            // 1. import ... from "..."
+            // 2. import "..."
+            // 3. export ... from "..."
+            // 4. import("...") (dynamic)
+            const importRegex = /(import\s+(?:[\w\s{},*]+)\s+from\s+['"])([^'"]+)(['"])|(import\s+['"])([^'"]+)(['"])|(from\s+['"])([^'"]+)(['"])|(import\s*\(\s*['"])([^'"]+)(['"]\s*\))/g;
             let match;
             const originalCode = code; 
             
             while ((match = importRegex.exec(originalCode)) !== null) {
-                const url = match[2] || match[5] || match[8];
-                const prefix = match[1] || match[4] || match[7];
+                const url = match[2] || match[5] || match[8] || match[11];
+                const prefix = match[1] || match[4] || match[7] || match[10];
                 
                 if (url) {
                     const newVal = this.normalizeImport(url);
