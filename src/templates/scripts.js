@@ -67,11 +67,21 @@ files.forEach(fileObj => {
         }
         
         // Check for http/https usage in imports/scripts
-        // Only warn if it looks like a script source or import
-        if (content.match(/from\\s*['"]http/) || content.match(/src\\s*=\\s*['"]http/)) {
-            console.warn(\`⚠️  Possible remote import in \${f}. Devvit may block this.\`);
-            console.warn(\`   Context: \${content.match(/(from|src).*http[^'"]*/)?.[0]}\`);
-            issues++;
+        if (f.match(/\.(js|mjs|ts|tsx|jsx)$/)) {
+            if (content.match(/from\\s*['"]http/) || content.match(/import\\s*['"]http/) || content.match(/import\\s*\\(\\s*['"]http/)) {
+                console.warn(\`⚠️  Remote import detected in \${f}\`);
+                console.warn(\`   Context: \${content.match(/(from|import).*http[^'"]*/)?.[0]}\`);
+                issues++;
+            }
+        }
+        
+        // Check HTML for remote scripts specifically
+        if (f.endsWith('.html')) {
+             if (content.match(/<script[^>]+src=["']http/i)) {
+                 console.warn(\`⚠️  Remote script tag detected in \${f}\`);
+                 console.warn(\`   Devvit strictly blocks remote scripts. Download them locally.\`);
+                 issues++;
+             }
         }
 
         // Check for inline scripts in HTML

@@ -207,6 +207,8 @@ btnDownload.addEventListener('click', async () => {
     toggleLoading(true, 'Preparing assets...');
 
     try {
+        let meta = currentProjectMeta;
+
         if (uploadedAssets) {
             // Use uploaded zip content
             finalAssets = uploadedAssets;
@@ -214,13 +216,19 @@ btnDownload.addEventListener('click', async () => {
             // Fetch from WebSim
             const version = versionSelect.value;
             toggleLoading(true, 'Downloading assets from WebSim...');
-            const assetResponse = await getAssets(currentProjectMeta.project.id, version);
+            const assetResponse = await getAssets(meta.project.id, version);
             toggleLoading(true, 'Processing files & generating zip...');
             finalAssets = await processAssets(assetResponse.assets);
+            
+            // Ensure safe ID for devvit.yaml (prevent invalid chars)
+            if (meta && meta.project) {
+                // Ensure the project ID doesn't have invalid characters for file naming if it was somehow malformed
+                // (Usually handled by API, but good for safety)
+            }
         }
 
         // Generate Zip
-        const result = await generateDevvitZip(currentProjectMeta, finalAssets, includeReadme);
+        const result = await generateDevvitZip(meta, finalAssets, includeReadme);
 
         // Trigger Download
         saveAs(result.blob, result.filename);

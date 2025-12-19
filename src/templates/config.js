@@ -76,7 +76,7 @@ export const tsConfig = JSON.stringify({
     "module": "es2020",
     "moduleResolution": "node",
     "lib": ["es2020", "dom"],
-    "jsx": "react-jsx",
+    "jsx": "react",
     "jsxFactory": "Devvit.createElement",
     "jsxFragmentFactory": "Devvit.Fragment",
     "esModuleInterop": true,
