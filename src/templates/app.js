@@ -95,6 +95,16 @@ Devvit.addCustomPostType({
                            await context.redis.hDel(dbKey, [recordId]);
                            result = true;
                        }
+                       else if (action === 'kvSet') {
+                           const kvKey = 'websim:kv';
+                           await context.redis.hSet(kvKey, { [data.key]: JSON.stringify(data.value) });
+                           result = true;
+                       }
+                       else if (action === 'kvGet') {
+                           const kvKey = 'websim:kv';
+                           const val = await context.redis.hGet(kvKey, data.key);
+                           result = val ? JSON.parse(val) : null;
+                       }
     
                        context.ui.webView.postMessage('gameview', {
                            type: 'WEBSIM_DB_RES',

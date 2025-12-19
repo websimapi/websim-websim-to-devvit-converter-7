@@ -256,6 +256,13 @@ export const websimSocketPolyfill = `
         }
     };
 
+    // Mixin Database methods for compatibility if 'room' is treated as the socket
+    if (window.room && window.room.collection) {
+        WebsimSocket.prototype.collection = window.room.collection;
+        WebsimSocket.prototype.set = window.room.set;
+        WebsimSocket.prototype.get = window.room.get;
+    }
+
     // Expose Global explicitly for Module scope
     window.WebsimSocket = WebsimSocket;
     
@@ -379,6 +386,12 @@ export const websimStubsJs = `
             }
         };
     };
+
+    // --- Global Room API Polyfill ---
+    window.room = window.room || {};
+    window.room.collection = window.websim.collection;
+    window.room.set = (key, value) => sendDbRequest('kvSet', null, { key, value });
+    window.room.get = (key) => sendDbRequest('kvGet', null, { key });
 
     console.log('[WebSim] Database Bridge ready.');
 })();

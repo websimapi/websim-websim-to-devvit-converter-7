@@ -32,49 +32,33 @@ version: 0.1.0
 webroot: webroot
 `;
 
-export const generateViteConfig = (hasReact = false) => `
+export const generateViteConfig = (hasRemotion = false) => `
 import { defineConfig } from 'vite';
-import { resolve } from 'path';
-${hasReact ? "import react from '@vitejs/plugin-react';" : ""}
+${hasRemotion ? "import react from '@vitejs/plugin-react';" : ''}
 
 export default defineConfig({
-  root: 'client',
-  base: './',
+  ${hasRemotion ? 'plugins: [react()],' : ''}
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
   },
-  resolve: {
-    alias: {
-      // Critical fix for "jsxDEV is not a function" in production builds
-      'react/jsx-dev-runtime': 'react/jsx-runtime', 
-      'react/jsx-dev-runtime.js': 'react/jsx-runtime',
-    }
-  },
-  plugins: [
-    ${hasReact ? "react({ jsxRuntime: 'automatic', fastRefresh: false })," : ""}
-  ],
   assetsInclude: ['**/*.mp3', '**/*.wav', '**/*.ogg', '**/*.glb', '**/*.gltf', '**/*.png', '**/*.jpg', '**/*.jpeg', '**/*.gif'],
-  optimizeDeps: {
-    include: [
-      ${hasReact ? '"remotion", "@remotion/player", "react", "react-dom",' : ""}
-      "three"
-    ],
-  },
   build: {
     outDir: '../webroot',
     emptyOutDir: true,
-    target: 'es2020',
-    minify: false, // Easier debugging, less aggressive optimization issues
     rollupOptions: {
       output: {
-        entryFileNames: "[name].js",
-        chunkFileNames: "[name]-[hash].js",
-        assetFileNames: "assets/[name]-[hash][extname]",
+        entryFileNames: 'assets/[name].js',
+        chunkFileNames: 'assets/[name].js',
+        assetFileNames: 'assets/[name].[ext]'
       }
     }
+  },
+  esbuild: {
+    jsxFactory: 'React.createElement',
+    jsxFragment: 'React.Fragment',
+    jsxInject: \`import React from 'react'\`
   }
-});
-`;
+});`;
 
 export const tsConfig = JSON.stringify({
   "compilerOptions": {
