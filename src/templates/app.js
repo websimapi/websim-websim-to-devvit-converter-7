@@ -2,7 +2,6 @@ export const getMainTsx = (title, webviewPath) => `/** @jsx Devvit.createElement
 /** @jsxFrag Devvit.Fragment */
 
 import { Devvit, useState, useChannel } from '@devvit/public-api';
-import { redis } from '@devvit/redis'; // Direct import for reliable Server Context access
 
 Devvit.configure({
   redditAPI: true,
@@ -52,9 +51,9 @@ Devvit.addCustomPostType({
                (async () => {
                    try {
                        let result;
-                       // Using global 'redis' client instead of context.redis to avoid ServerCallRequired in some contexts
+                       // Using context.redis to avoid import build errors
                        if (action === 'getList') {
-                           const all = await redis.hGetAll(dbKey);
+                           const all = await context.redis.hGetAll(dbKey);
                            result = all ? Object.values(all).reduce((acc, val) => {
                                try { 
                                    const parsed = typeof val === 'string' ? JSON.parse(val) : val; 
@@ -83,32 +82,32 @@ Devvit.addCustomPostType({
                                username: user ? user.username : 'Player' 
                              }
                            };
-                           await redis.hSet(dbKey, { [newId]: JSON.stringify(record) });
+                           await context.redis.hSet(dbKey, { [newId]: JSON.stringify(record) });
                            result = record;
                        }
                        else if (action === 'update') {
-                           const existingStr = await redis.hGet(dbKey, recordId);
+                           const existingStr = await context.redis.hGet(dbKey, recordId);
                            if (existingStr) {
                                const existing = typeof existingStr === 'string' ? JSON.parse(existingStr) : existingStr;
                                const updated = { ...existing, ...data, updated_at: new Date().toISOString() };
-                               await redis.hSet(dbKey, { [recordId]: JSON.stringify(updated) });
+                               await context.redis.hSet(dbKey, { [recordId]: JSON.stringify(updated) });
                                result = updated;
                            } else {
                                throw new Error('Record not found: ' + recordId);
                            }
                        }
                        else if (action === 'delete') {
-                           await redis.hDel(dbKey, [recordId]);
+                           await context.redis.hDel(dbKey, [recordId]);
                            result = true;
                        }
                        else if (action === 'kvSet') {
                            const kvKey = 'websim:kv';
-                           await redis.hSet(kvKey, { [data.key]: JSON.stringify(data.value) });
+                           await context.redis.hSet(kvKey, { [data.key]: JSON.stringify(data.value) });
                            result = true;
                        }
                        else if (action === 'kvGet') {
                            const kvKey = 'websim:kv';
-                           const val = await redis.hGet(kvKey, data.key);
+                           const val = await context.redis.hGet(kvKey, data.key);
                            try {
                                result = val ? JSON.parse(val) : null;
                            } catch(e) {
