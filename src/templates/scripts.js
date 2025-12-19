@@ -104,8 +104,37 @@ if (issues > 0) {
 export const setupScript = `
 import { execSync } from 'child_process';
 import fs from 'fs';
+import readline from 'readline';
 
 console.log('🚀 Setting up your Reddit Game...');
+
+const ask = (q) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    return new Promise(r => rl.question(q, a => { rl.close(); r(a); }));
+};
+
+async function checkRemotion() {
+    try {
+        if (!fs.existsSync('package.json')) return;
+        const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+        const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+        if (Object.keys(deps).some(d => d.includes('remotion'))) {
+            console.log('\\n🎥 \\x1b[36mRemotion Video Engine detected!\\x1b[0m');
+            console.log('   Please select your usage type for licensing:');
+            console.log('   1) Individual / Small Team (1-3 people) - Free/Indie');
+            console.log('   2) Company / Large Team (4+ people) - Commercial License');
+            const ans = await ask('   Select (1/2) > ');
+            if (ans.trim() === '2') {
+                const key = await ask('   Enter your Remotion License Key > ');
+                if (key.trim()) {
+                    fs.appendFileSync('.env', \`\\nREMOTION_LICENSE=\${key.trim()}\\n\`);
+                    console.log('   ✅ License key saved to .env');
+                } else console.warn('   ⚠️  No key entered. You may need to configure REMOTION_LICENSE later.');
+            } else console.log('   ✅ Configuring for Indie/Free usage.');
+            console.log('');
+        }
+    } catch(e) {}
+}
 
 // Cleanup old config if exists to prevent conflicts
 if (fs.existsSync('devvit.json')) {
@@ -124,6 +153,9 @@ try {
     console.log('Please install it globally: npm install -g devvit');
     process.exit(1);
 }
+
+// Check Remotion License
+await checkRemotion();
 
 // 2. Install Dependencies
 console.log('📦 Installing dependencies...');

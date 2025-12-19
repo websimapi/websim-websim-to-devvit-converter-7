@@ -58,7 +58,8 @@ export class AssetAnalyzer {
 
         // 4. Generic esm.sh / unpkg Handling
         // Capture package name and optional version
-        const pkgMatch = source.match(/(?:esm\.sh|unpkg\.com|jsdelivr\.net)\/(?:npm\/)?(@?[^@\/?]+)(?:@([^/?]+))?/);
+        // Updated to handle scoped packages correctly (e.g. @remotion/player)
+        const pkgMatch = source.match(/(?:esm\.sh|unpkg\.com|jsdelivr\.net)\/(?:npm\/)?((?:@[^/@]+\/)?[^/@]+)(?:@([^/?]+))?/);
         if (pkgMatch) {
             const pkg = pkgMatch[1];
             const ver = pkgMatch[2];
