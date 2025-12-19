@@ -248,8 +248,8 @@ export class AssetAnalyzer {
         });
 
         // 2. Inject Polyfills (Logger, Socket)
-        // Using standard script tags ensures they run before app modules (if any) and set up globals.
-        const polyfills = `<script src="./logger.js"></script>\n    <script src="./websim_stubs.js"></script>\n    <script src="./websim_socket.js"></script>`;
+        // Using type="module" ensures Vite bundles them correctly, avoiding MIME type issues in Devvit's strict environment.
+        const polyfills = `<script type="module" src="./logger.js"></script>\n    <script type="module" src="./websim_stubs.js"></script>\n    <script type="module" src="./websim_socket.js"></script>`;
         if (html.includes('<head>')) {
             html = html.replace('<head>', '<head>\n    ' + polyfills);
         } else {

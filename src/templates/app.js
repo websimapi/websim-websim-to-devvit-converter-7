@@ -56,10 +56,10 @@ Devvit.addCustomPostType({
                        let result;
                        if (action === 'getList') {
                            const all = await context.redis.hGetAll(key);
-                           // Sort by created_at desc (newest first)
                            result = all ? Object.values(all).map(val => {
-                               try { return JSON.parse(val); } catch(e) { return {}; }
+                               try { return typeof val === 'string' ? JSON.parse(val) : val; } catch(e) { return {}; }
                            }) : [];
+                           // Sort by created_at desc (newest first)
                            result.sort((a, b) => {
                                const dateA = a.created_at ? new Date(a.created_at) : new Date(0);
                                const dateB = b.created_at ? new Date(b.created_at) : new Date(0);
@@ -69,20 +69,29 @@ Devvit.addCustomPostType({
                        else if (action === 'create') {
                            const newId = Math.random().toString(36).substr(2, 9);
                            const now = new Date().toISOString();
-                           // Ensure user info is attached if passed in data
-                           const record = { ...data, id: newId, created_at: now, updated_at: now };
+                           const record = { 
+                             ...data, 
+                             id: newId, 
+                             created_at: now, 
+                             updated_at: now,
+                             created_by: { id: context.userId || 'anon', username: 'Player' } // Basic attribution
+                           };
+                           // Redis hSet expects { field: value }
                            await context.redis.hSet(key, { [newId]: JSON.stringify(record) });
                            result = record;
                        }
                        else if (action === 'update') {
+                           // Optimistic update or fetch-then-update
                            const existingStr = await context.redis.hGet(key, recordId);
                            if (existingStr) {
-                               const existing = JSON.parse(existingStr);
+                               const existing = typeof existingStr === 'string' ? JSON.parse(existingStr) : existingStr;
                                const updated = { ...existing, ...data, updated_at: new Date().toISOString() };
                                await context.redis.hSet(key, { [recordId]: JSON.stringify(updated) });
                                result = updated;
                            } else {
-                               throw new Error('Record not found');
+                               // Fallback: Create if missing (WebSim sometimes allows this) or error
+                               // We'll throw to be safe
+                               throw new Error('Record not found: ' + recordId);
                            }
                        }
                        else if (action === 'delete') {

@@ -1,5 +1,6 @@
 export const simpleLoggerJs = `
 (function() {
+  console.log('[WebSim] Loading Logger Polyfill...');
   // Enhanced logger that forwards console events to Devvit host
   const _log = console.log;
   const _warn = console.warn;
@@ -255,16 +256,16 @@ export const websimSocketPolyfill = `
         }
     };
 
-    // Expose Global
+    // Expose Global explicitly for Module scope
     window.WebsimSocket = WebsimSocket;
     
     // Also polyfill 'party' object if used by older games
-    // Some games use party.room, others use party as the socket itself.
     if (!window.party) {
         window.party = new WebsimSocket();
-        // Alias for games that expect party.room to be the socket
         window.party.room = window.party;
     }
+
+    console.log('[WebSim] Socket Polyfill Loaded. window.WebsimSocket defined.');
 })();
 `;
 
@@ -313,6 +314,15 @@ export const websimStubsJs = `
     // Ensure window.websim exists
     if (typeof window !== 'undefined' && typeof window.websim === 'undefined') {
         window.websim = {};
+    }
+    
+    // Ensure window.user exists (common in some websim games)
+    if (typeof window.user === 'undefined') {
+        window.user = {
+            id: 'user_current',
+            username: 'Player',
+            avatar_url: 'https://www.redditstatic.com/avatars/avatar_default_02_FF4500.png'
+        };
     }
 
     // --- Identity Mocks ---
