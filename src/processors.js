@@ -187,12 +187,8 @@ export class AssetAnalyzer {
 
         } catch (e) {
             // Regex Fallback for JSX or syntax errors (Acorn fails on JSX)
-            // Matches:
-            // 1. import ... from "..."
-            // 2. import "..."
-            // 3. export ... from "..."
-            // 4. import("...") (dynamic)
-            const importRegex = /(import\s+(?:[\w\s{},*]+)\s+from\s+['"])([^'"]+)(['"])|(import\s+['"])([^'"]+)(['"])|(from\s+['"])([^'"]+)(['"])|(import\s*\(\s*['"])([^'"]+)(['"]\s*\))/g;
+            // Matches imports more leniently (handling newlines and minification)
+            const importRegex = /(import\s*(?:[\w\s{},*]+)\s*from\s*['"])([^'"]+)(['"])|(import\s*['"])([^'"]+)(['"])|(from\s*['"])([^'"]+)(['"])|(import\s*\(\s*['"])([^'"]+)(['"]\s*\))/g;
             let match;
             const originalCode = cleanedCode; 
             
@@ -254,8 +250,8 @@ export class AssetAnalyzer {
         });
 
         // 2. Inject Polyfills (Logger, Socket)
-        // Using type="module" ensures Vite bundles them correctly, avoiding MIME type issues in Devvit's strict environment.
-        const polyfills = `<script type="module" src="./logger.js"></script>\n    <script type="module" src="./websim_stubs.js"></script>\n    <script type="module" src="./websim_socket.js"></script>`;
+        // We use standard scripts (not modules) to ensure they run before any game code and set globals correctly
+        const polyfills = `<script src="./logger.js"></script>\n    <script src="./websim_stubs.js"></script>\n    <script src="./websim_socket.js"></script>`;
         if (html.includes('<head>')) {
             html = html.replace('<head>', '<head>\n    ' + polyfills);
         } else {

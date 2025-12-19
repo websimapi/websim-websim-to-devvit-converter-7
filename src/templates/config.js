@@ -37,6 +37,7 @@ import { defineConfig } from 'vite';
 ${hasRemotion ? "import react from '@vitejs/plugin-react';" : ''}
 
 export default defineConfig({
+  root: 'client',
   ${hasRemotion ? 'plugins: [react()],' : ''}
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
@@ -53,11 +54,11 @@ export default defineConfig({
       }
     }
   },
-  esbuild: {
+  esbuild: ${hasRemotion ? '{}' : `{
     jsxFactory: 'React.createElement',
     jsxFragment: 'React.Fragment',
     jsxInject: \`import React from 'react'\`
-  }
+  }`}
 });`;
 
 export const tsConfig = JSON.stringify({
